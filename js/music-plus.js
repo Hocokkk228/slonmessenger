@@ -53,7 +53,28 @@ function _fadeTick(){
   }
   if(Math.abs(a.volume-v)>.008)a.volume=v;
 }
-setInterval(()=>{if(_pxAudio&&!_pxAudio.paused)_fadeTick();},50);
+// Частый таймер нужен только во время самого перехода. В середине трека
+// ждём штатные события плеера, при паузе и на Media3 таймеров нет.
+function _fadeBind(a){
+  if(!(a instanceof HTMLAudioElement)||a._fadeBound)return;
+  a._fadeBound=true;
+  let timer=0;
+  const stop=()=>{clearTimeout(timer);timer=0;};
+  const update=()=>{
+    stop();
+    if(a!==_pxAudio||a.paused||a.ended||_fadeHold)return;
+    _fadeTick();
+    if(!String(_pxAudioId).startsWith('mm_'))return;
+    const fade=_fadeSec();
+    if(fade>0&&(!_fadeT0||performance.now()-_fadeT0<950||
+        a.duration>fade*3&&a.duration-a.currentTime<=fade+.25)){
+      timer=setTimeout(update,50);
+    }
+  };
+  for(const name of ['play','playing','seeked','timeupdate'])a.addEventListener(name,update);
+  for(const name of ['pause','ended','emptied','waiting','error'])a.addEventListener(name,stop);
+  update();
+}
 setTimeout(()=>{const P=typeof _NPL==='function'&&_NPL();if(P)P.setFade({ms:_fadeSec()*1000}).catch(()=>{});},3000);
 
 // переключение кнопкой: звук уводится за ~0,2 с, потом следующий трек (он сам плавно появится)

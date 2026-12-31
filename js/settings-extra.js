@@ -637,6 +637,8 @@ function _perfApply(){
   b.toggle('perf-fast',myPerf.level===1&&myPerf.ui);
   b.toggle('perf-noblur',myPerf.level===0||!myPerf.blur);
   b.toggle('perf-nosmooth',!myPerf.smooth);
+  window._glassRefresh?.();
+  window._winterRefresh?.();
 }
 function _spAnimations(){
   const items=[
@@ -811,7 +813,7 @@ function _arcOpen(){
   const p=$('arcPanel');if(!p)return;
   p.classList.remove('open');void p.offsetWidth;p.classList.add('open');
   $('sidebar').classList.add('arc-open');
-  [...$('archiveList').querySelectorAll('.sb-item')].forEach((el,i)=>{el.style.animation='none';void el.offsetWidth;el.style.animation=`arcItemIn .45s cubic-bezier(.32,.72,0,1) both ${120+i*40}ms`;});
+  $('archiveList').animate?.([{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],{duration:myPerf.ui&&myPerf.level>0?260:0,easing:'ease-out'});
 }
 function _arcClose(){$('arcPanel')?.classList.remove('open');$('sidebar')?.classList.remove('arc-open');}
 
@@ -1092,21 +1094,7 @@ setInterval(()=>{
 },1500);
 
 // ════════════════════════════════════════
-// ── ЭКРАН ВХОДА: 3D-слон, переключение с анимацией, вход в мессенджер ──
-// ════════════════════════════════════════
-let _authStop=null;
-function _authStart3d(){
-  // 3D-слон и частицы убраны с экрана входа — там простой логотип (быстрее и легче)
-  if(_authStop)return;
-  _authLangBtn();_authStop=()=>{_authStop=null;};return;
-  const stopSp=_premSparks($('authSparks'),['#7cc4ff','#3390ec','#a5d8ff','#5aa9f8','#dbeeff']);
-  let stop3d=()=>{};
-  _loadThree().then(T=>{
-    if(!$('usernameOverlay')?.classList.contains('show'))return;
-    stop3d=_premElephant(T,$('auth3d'),{color:0x3b8cf5,dark:0x2366c9,rimColor:0x7fd3ff,fillColor:0x9cc8ff,rest:{x:.1,y:-.6},scale:.9});
-  }).catch(()=>{});
-  _authStop=()=>{stopSp();stop3d();_authStop=null;};
-}
+// ── Экран входа и регистрация ──
 // Кнопка языка на экране входа: «Continue in English» ↔ «Продолжить на русском»
 function _authLangBtn(){const b=document.getElementById('authLangBtn');if(b)b.textContent=(typeof SLON_LANG!=='undefined'&&SLON_LANG==='en')?'Продолжить на русском':'Continue in English';}
 function _authToggleLang(){
@@ -1130,19 +1118,19 @@ function _authSwitch(to){
     next.classList.remove('auth-in');void next.offsetWidth;next.classList.add('auth-in');
   },180);
 }
-// Следим за окном входа: показали — запускаем слона; скрыли после входа — анимация появления
+// Следим за окном входа: показали — обновляем язык; скрыли после входа — анимация появления
 function _authWatch(){
   const ov=$('usernameOverlay');if(!ov)return;
   let wasShown=ov.classList.contains('show');
-  if(wasShown)_authStart3d();
+  if(wasShown)_authLangBtn();
   new MutationObserver(()=>{
     const shown=ov.classList.contains('show');
-    if(shown&&!wasShown)_authStart3d();
+    if(shown&&!wasShown)_authLangBtn();
     if(!shown&&wasShown){
       // Успешный вход: окно растворяется, мессенджер плавно появляется
       ov.classList.add('leaving');
       document.body.classList.add('app-entering');
-      setTimeout(()=>{ov.classList.remove('leaving');_authStop?.();},650);
+      setTimeout(()=>ov.classList.remove('leaving'),650);
       setTimeout(()=>document.body.classList.remove('app-entering'),1100);
     }
     wasShown=shown;
@@ -1153,9 +1141,6 @@ document.addEventListener('DOMContentLoaded',_authWatch);
 // ── ЗАПУСК ──
 document.addEventListener('DOMContentLoaded',()=>{
   _perfLoad();
-  // Кнопка «вниз» появляется, когда прокрутил историю вверх
-  const msgs=$('msgs'),sdb=$('scrollDownBtn');
-  if(msgs&&sdb)msgs.addEventListener('scroll',()=>sdb.classList.toggle('show',msgs.scrollHeight-msgs.scrollTop-msgs.clientHeight>300),{passive:true});
   if(!myUsername)return;
   _foldersLoad();
   myStickerCfg=LS.get(_getAccountPrefix(myUsername)+'stickerCfg',{})||{};
@@ -1170,7 +1155,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   });
   // Новые/перерисованные чаты в списке — снова применяем фильтр папки
   const list=$('sbList');
-  if(list){let t=null;new MutationObserver(()=>{clearTimeout(t);t=setTimeout(_applyFolderFilter,60);}).observe(list,{childList:true,subtree:true,characterData:true});}
+  if(list){let t=null;new MutationObserver(()=>{if(!myFolders.length)return;clearTimeout(t);t=setTimeout(_applyFolderFilter,60);}).observe(list,{childList:true,subtree:true,characterData:true});}
   // Сеанс устройства регистрируем, когда Firebase подключится
   const w=setInterval(()=>{if(_fbMode){clearInterval(w);_sessStart();}},1000);
 });

@@ -243,25 +243,20 @@ async function _pxLyrics(tr){
 function _pxKaraAudioIs(){return _kr&&_pxAudio&&String(_pxAudioId)===String(_kr.tr.id);}
 function _pxKaraTick(){
   if(!_kr)return;
-  _kr.raf=requestAnimationFrame(_pxKaraTick);
   const a=_pxKaraAudioIs()?_pxAudio:null;
+  if(a&&!a.paused&&_kr.synced)_kr.raf=requestAnimationFrame(_pxKaraTick);
+  else _kr.timer=setTimeout(_pxKaraTick,160);
   const t=a?a.currentTime:0,d=a&&isFinite(a.duration)?a.duration:(_kr.tr.dur||0);
   const pp=$('pxKaraPP');if(pp){const on=a&&!a.paused;if(pp.dataset.on!==String(!!on)){pp.dataset.on=String(!!on);pp.innerHTML=on?'<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>':'<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';}}
-  const r=$('pxKaraR');if(r&&!r.matches(':active'))r.value=d?Math.round(t/d*1000):0;
-  const tt=$('pxKaraT');if(tt)tt.textContent=_rcFmt(t*1000);const dd=$('pxKaraD');if(dd)dd.textContent=_rcFmt(d*1000);
+  const pos=d?Math.round(t/d*1000):0;
+  if(_kr.pos!==pos){const r=$('pxKaraR');if(r&&!r.matches(':active')){r.value=pos;_kr.pos=pos;}}
+  if(_kr.second!==Math.floor(t)){_kr.second=Math.floor(t);$('pxKaraT').textContent=_rcFmt(t*1000);}
+  if(_kr.duration!==d){_kr.duration=d;$('pxKaraD').textContent=_rcFmt(d*1000);}
   if(!_kr.synced||!_kr.lines.length)return;
   const tl=t+(_kr.full?0:(_kr.off||0));   // время в песне (у отрывка — со сдвигом)
-  const L=_kr.lines;let i=-1;
-  for(let k=0;k<L.length;k++){if(L[k].t<=tl)i=k;else break;}
   const body=$('pxKaraBody');if(!body)return;
-  if(i!==_kr.idx){
-    _kr.idx=i;
-    body.querySelectorAll('.px-kl').forEach(el=>{const n=+el.dataset.i;el.classList.toggle('past',n<i);el.classList.toggle('cur',n===i);});
-    const cur=body.querySelector('.px-kl.cur');
-    if(cur&&!(_kr.userT&&Date.now()-_kr.userT<3000))body.scrollTo({top:cur.offsetTop-body.clientHeight*0.38,behavior:'smooth'});
-  }
-  // заливка текущей строки — по словам, в темпе пения (см. _kwFill в music.js)
-  if(i>=0){const cur=body.querySelector('.px-kl.cur');if(cur&&typeof _kwFill==='function')_kwFill(cur,L,i,tl);}
+  _kr.idx=_lyricFrame(body,_kr.lines,tl,_kr.idx,'.px-kl',
+    !_kr.userT||Date.now()-_kr.userT>=3000,.38,false);
 }
 async function _pxKaraToggle(){
   if(!_kr)return;
@@ -289,7 +284,7 @@ async function _pxKaraLine(i){
 function _pxKaraKey(e){if(e.key==='Escape')_pxKaraClose();else if(e.key===' '&&_kr&&!/INPUT|TEXTAREA/.test(document.activeElement?.tagName||'')){e.preventDefault();_pxKaraToggle();}}
 function _pxKaraClose(instant){
   document.removeEventListener('keydown',_pxKaraKey);
-  if(_kr){cancelAnimationFrame(_kr.raf);_kr=null;}
+  if(_kr){clearTimeout(_kr.timer);cancelAnimationFrame(_kr.raf);_kr=null;}
   const w=$('pxKara');if(!w)return;
   if(instant){w.remove();return;}
   w.classList.remove('show');setTimeout(()=>w.remove(),250);

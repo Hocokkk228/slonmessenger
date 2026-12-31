@@ -5,7 +5,7 @@
 // Авто: слабое железо → сразу lite; при прокрутке проседают кадры → шаг вниз (запоминаем).
 // Вручную: Настройки → Общие → Стекло (localStorage sl_glass = auto|max|lite|off).
 (function(){
-  const K='sl_glass',KA='sl_glass_auto';
+  const K='sl_glass',KA='sl_glass_auto_v2';
   const get=k=>{try{return localStorage.getItem(k)||'';}catch(e){return '';}};
   const set=(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}};
   function tier(){
@@ -19,46 +19,213 @@
     const t=tier(),b=document.body;if(!b)return;
     b.classList.toggle('glass-lo',t==='lite');
     b.classList.toggle('glass-off',t==='off');
+    auto=(get(K)||'auto')==='auto'&&t!=='off';frames=[];bad=0;
+    window._glassRefresh?.();
   }
   window._glassApply=apply;
   window._glassMode=()=>get(K)||'auto';
   window._glassSet=m=>{set(K,m);if(m==='auto')try{localStorage.removeItem(KA);}catch(e){}apply();};
-  if(document.body)apply();else document.addEventListener('DOMContentLoaded',apply);
-
-  // ── Авто: меряем кадры, пока человек листает/свайпает ──
-  // Окно 1,5 с; «плохое» окно — больше трети кадров дольше 1,6 × обычного кадра. Три плохих окна подряд → шаг вниз.
-  let on=false,frames=[],last=0,bad=0,until=0,base=1000/60;
+  // Серии реальных жестов. Замер заканчивается вскоре после остановки,
+  // иначе кадры простоя скрывают рывки. Размер выборки ограничен и на 120 Гц.
+  let on=false,frames=[],last=0,bad=0,until=0,auto=true;
   function loop(t){
-    if(last)frames.push(t-last);last=t;
-    if(t<until){requestAnimationFrame(loop);return;}
-    on=false;last=0;
-    if(frames.length>20){
-      const s=frames.slice().sort((a,b)=>a-b);base=Math.min(base,s[Math.floor(s.length*.1)]||base);   // частота экрана (60/90/120 Гц)
-      const slow=frames.filter(f=>f>base*1.6).length/frames.length;
-      bad=slow>.33?bad+1:0;
-      if(bad>=3&&(get(K)||'auto')==='auto'){
-        bad=0;const cur=tier(),next=cur==='max'?'lite':cur==='lite'?'off':null;
-        if(next){set(KA,next);apply();console.log('[SLON] стекло: прокрутка тормозит — упрощаю до',next);}
+    if(!auto||document.hidden||t>until){
+      last=0;on=false;
+      if(frames.length<12)frames=[];
+      return;
+    }
+    if(last>0&&t>last)frames.push(t-last);
+    last=t;
+    if(frames.length>=40){
+      const sorted=frames.sort((a,b)=>a-b);
+      const base=Math.max(7.5,Math.min(1000/60,sorted[5]));
+      bad=sorted[28]>base*1.6?bad+1:Math.max(0,bad-1);
+      frames=[];
+      if(bad>=2){
+        bad=0;
+        const cur=tier();
+        if(cur!=='off'){set(KA,cur==='max'?'lite':'off');apply();}
       }
     }
-    frames=[];
+    requestAnimationFrame(loop);
   }
   function poke(){
-    if(document.hidden)return;
-    if(!on){on=true;frames=[];requestAnimationFrame(loop);}
-    until=performance.now()+1500;
+    if(!auto||document.hidden)return;
+    until=performance.now()+100;
+    if(!on){on=true;requestAnimationFrame(loop);}
   }
   addEventListener('touchmove',poke,{passive:true,capture:true});
-  addEventListener('scroll',poke,{passive:true,capture:true});
   addEventListener('wheel',poke,{passive:true,capture:true});
+  if(document.body)apply();else document.addEventListener('DOMContentLoaded',apply);
 })();
+
+// Преломление на кромках. Карта нормалей зависит только от формы стекла.
+// При прокрутке браузер подставляет под неё живой фон, JS к нему не обращается.
+(function(){
+  const media=matchMedia('(max-width:640px)');
+  const surfaces=new Map(),maps=new Map();
+  const supported=typeof ResizeObserver==='function'&&CSS.supports('backdrop-filter','url("#slonRefraction")')&&/(Chrom(e|ium)|Edg)\//.test(navigator.userAgent);
+  if(!supported)return;
+  // Карта для скруглённого прямоугольника. Внутри плоской части смещение
+  // нулевое, а к краю растёт по закону преломления. Крупные карты уменьшаем.
+  const bend=Float32Array.from({length:128},(_,i)=>{
+    const t=1-i/127,a=Math.asin(t*t*.985);
+    return 123*Math.tan(a-Math.asin(Math.sin(a)/1.46));
+  });
+  function lens(w,h,radius){
+    const key=w+'x'+h+'r'+radius;
+    if(maps.has(key))return maps.get(key);
+    const scale=Math.min(1,Math.sqrt(64000/(w*h)),1024/Math.max(w,h));
+    const c=document.createElement('canvas');
+    const W=c.width=Math.round(w*scale),H=c.height=Math.round(h*scale);
+    const ctx=c.getContext('2d'),pixels=ctx.createImageData(W,H),p=pixels.data;
+    const r=Math.min(W/2,H/2,radius*scale),bevel=Math.min(18*scale,r*.65);
+    const xs=Float32Array.from({length:W},(_,x)=>x+.5-Math.max(r,Math.min(W-r,x+.5)));
+    for(let y=0;y<H;y++){
+      const dy=y+.5-Math.max(r,Math.min(H-r,y+.5));
+      for(let x=0;x<W;x++){
+        const dx=xs[x],len=Math.sqrt(dx*dx+dy*dy),at=(y*W+x)*4;
+        const k=!len||len<=r-bevel?0:bend[Math.round(127*Math.max(0,(r-len)/bevel))]/len;
+        p[at]=128-dx*k;p[at+1]=128-dy*k;p[at+3]=255;
+      }
+    }
+    ctx.putImageData(pixels,0,0);
+    const src=c.toDataURL();
+    if(maps.size>=14)maps.delete(maps.keys().next().value);
+    maps.set(key,src);return src;
+  }
+  let serial=0,pending=0;
+  function paint(el,entry){
+    const {w,h}=entry;
+    if(!el.isConnected||!w||!h||document.body.matches('.glass-lo,.glass-off,.perf-noblur'))return;
+    if(!entry.svg){
+      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('width','0');svg.setAttribute('height','0');svg.setAttribute('aria-hidden','true');
+      svg.style.position='absolute';
+      entry.id='slonLens'+(++serial);
+      svg.innerHTML='<defs><filter id="'+entry.id+'" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">'+
+        '<feImage width="100%" height="100%" preserveAspectRatio="none" result="map"/>'+
+        '<feDisplacementMap in="SourceGraphic" in2="map" scale="'+entry.strength+'" xChannelSelector="R" yChannelSelector="G"/></filter></defs>';
+      document.body.appendChild(svg);entry.svg=svg;
+    }
+    const size=w+'x'+h;
+    if(entry.size!==size){
+      entry.svg.querySelector('feImage').setAttribute('href',lens(w,h,entry.radius));
+      entry.size=size;
+    }
+    // Локальный фрагмент (в APK документ содержит <base> с адресом сайта).
+    const ref=new URL(location.href);ref.hash=entry.id;
+    const filter=(entry.blur?'blur('+entry.blur+'px) saturate(1.25)':'saturate(1.15)')+' url("'+ref.href+'")';
+    if(el.style.getPropertyValue('--lens')!==filter)el.style.setProperty('--lens',filter);
+  }
+  const observer=new ResizeObserver(entries=>{
+    for(const ev of entries){
+      const el=ev.target,entry=surfaces.get(el);
+      if(!entry)continue;
+      const r=ev.borderBoxSize?.[0];
+      const w=Math.round((r?.inlineSize||el.offsetWidth)/4)*4,h=Math.round(r?.blockSize||el.offsetHeight);
+      if(entry.w===w&&entry.h===h)continue;
+      const again=entry.w&&entry.h;
+      entry.w=w;entry.h=h;
+      clearTimeout(entry.timer);
+      if(!w||!h||h<24||w<24||w*h>850000||el.classList.contains('mx-fullscreen-active')){
+        el.style.removeProperty('--lens');continue;
+      }
+      // Перетягивание границы окна, набор многострочного сообщения, анимация острова.
+      if(again)entry.timer=setTimeout(()=>paint(el,entry),95);else paint(el,entry);
+    }
+  });
+  function watch(el,radius,strength,blur){
+    if(!el||surfaces.has(el))return;
+    surfaces.set(el,{radius,strength,blur});
+    observer.observe(el,{box:'border-box'});
+  }
+  function forget(el,record){
+    clearTimeout(record.timer);observer.unobserve(el);record.svg?.remove();
+    el.style.removeProperty('--lens');surfaces.delete(el);
+  }
+  // Наблюдаем постоянные панели и корни всплывающих окон. Никаких подписок
+  // на строки переписки, тексты песен и список треков.
+  function refresh(){
+    if(pending)return;
+    pending=requestAnimationFrame(()=>{
+      pending=0;
+      const on=!document.body.matches('.glass-lo,.glass-off,.perf-noblur');
+      for(const [el,entry] of surfaces)if(!on||!el.isConnected||
+        (media.matches?el.matches('#sidebar,#chatHdr'):el.matches('.ch-pill,.ch-back,.ch-acts')))
+        forget(el,entry);
+      if(!on)return;
+      const one=(sel,...params)=>watch(document.querySelector(sel),...params);
+      one('#chatPane .inp-row',26,36,4.5);
+      one('#pinnedBar',22,28,5);
+      one('#reconBanner',22,24,6);
+      one('#sidebar .sb-search-wrap',24,28,4);
+      one('#sidebar .sb-hamburger',24,21,4);
+      one('#sbStoryBtn',24,21,4);
+      one('#spTopbar',18,20,6);
+      one('#typing',20,24,5);
+      one('#scrollDownBtn',28,25,4);
+      one('#sbMenu,.hb-menu',18,23,7);
+      one('#chDropdown',20,22,7);
+      one('#inpWrap .reply-bar',20,24,6);
+      one('#mmMini',29,32,5);
+      one('#slIsl',26,27,6);
+      one('#pxSheet .px-sheet-card',24,22,8);
+      if(media.matches){
+        one('.sdock-glass',33,38,4);
+        one('.sdock-ind',29,24,0);
+        one('#chatHdr .ch-pill',26,36,5);
+        one('#chatHdr .ch-back',28,27,5);
+        one('#chActs',26,31,5);
+      }else{
+        one('#sidebar',20,23,7);
+        one('#chatHdr',24,34,5);
+      }
+      const top=typeof _spTopPage==='function'&&_spTopPage();
+      if(top){
+        watch(top.querySelector('.sp-page-hdr'),20,23,6);
+        watch(top.querySelector('.mx-nav'),30,32,5);
+      }
+      for(const root of [$('mmFp'),$('pxKara')])if(root){
+        for(const el of root.querySelectorAll('.fp-cap,.fp-hd .fp-ib,.px-kara-ctl button'))watch(el,32,28,4);
+      }
+    });
+  }
+  const mounts=new Set(['sDock','slIsl','mmMini','pxSheet','mmFp','pxKara']);
+  const mountObserver=new MutationObserver(records=>{
+    for(const rec of records){
+      if(rec.target.id==='spPanel'){refresh();return;}
+      for(const group of [rec.addedNodes,rec.removedNodes]){
+        for(const node of group)if(mounts.has(node.id)){refresh();return;}
+      }
+    }
+  });
+  mountObserver.observe(document.body,{childList:true});
+  if($('spPanel'))mountObserver.observe($('spPanel'),{childList:true});
+  window._glassRefresh=refresh;
+  media.addEventListener('change',refresh);
+  refresh();
+})();
+
+// Тонировка независима от качества. Упрощённые режимы всегда сохраняют контраст.
+function _glassTint(){
+  try{const raw=localStorage.getItem('sl_glass_tint');if(raw!=null&&isFinite(+raw))return Math.min(100,Math.max(0,+raw));}catch(e){}
+  return 42;
+}
+function _glassTintChange(value,save){
+  const n=Number(value);
+  document.body.style.setProperty('--g-density',n+'%');
+  if(save)try{localStorage.setItem('sl_glass_tint',String(n));}catch(e){}
+}
+_glassTintChange(_glassTint());
 
 // Пункт в настройках: Общие → Стекло
 function _glassPicks(){
   const cur=_glassMode();
-  const opts=[['auto','Авто','Подстраивается под телефон'],['max','Максимум','Сильное размытие'],['lite','Лёгкое','Меньше нагрузки'],['off','Без размытия','Самое быстрое']];
+  const opts=[['auto','Авто','Подстраивается под телефон'],['max','Максимум','Преломление фона и блики'],['lite','Лёгкое','Меньше нагрузки'],['off','Без размытия','Самое быстрое']];
+  const slider='<label class="glass-tone"><span>Тонировка</span><input type="range" min="0" max="100" value="'+_glassTint()+'" oninput="_glassTintChange(this.value)" onchange="_glassTintChange(this.value,true)"><span>Прозрачно</span><span>Плотно</span></label>';
   return opts.map(([k,t,s])=>`<div class="sp-pick${cur===k?' sel':''}" onclick="_glassPick('${k}',this)">
-    <div class="sp-pick-txt">${t}<div class="sp-row-sub">${s}</div></div><div class="sp-pick-radio"></div></div>`).join('');
+    <div class="sp-pick-txt">${t}<div class="sp-row-sub">${s}</div></div><div class="sp-pick-radio"></div></div>`).join('')+slider;
 }
 function _glassPick(k,el){
   _glassSet(k);
@@ -76,6 +243,6 @@ function _glassPick(k,el){
     const h=Math.round(w.offsetHeight);if(h===h0)return;
     const near=msgs.scrollHeight-msgs.scrollTop-msgs.clientHeight<90;
     h0=h;pane.style.setProperty('--inp-h',h+'px');
-    if(near)requestAnimationFrame(()=>{msgs.scrollTop=msgs.scrollHeight;});
+    if(near)requestAnimationFrame(()=>{if(!_rcView?.newer)msgs.scrollTo({top:msgs.scrollHeight,behavior:'instant'});});
   }).observe(w);
 })();

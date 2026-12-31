@@ -102,5 +102,11 @@ self.addEventListener('fetch',e=>{
   e.respondWith(fetch(r).then(res=>{
     if(res.ok&&res.type==='basic'){const cp=res.clone();caches.open(SHELL).then(c=>c.put(r,cp)).catch(()=>{});}
     return res;
-  }).catch(()=>caches.match(r,{ignoreSearch:true}).then(m=>m||(r.mode==='navigate'?caches.match(new URL('index.html',self.registration.scope).href):null)).then(m=>m||Response.error())));
+  }).catch(async()=>{
+    const c=await caches.open(SHELL);
+    const exact=await c.match(r);
+    if(exact)return exact;
+    if(r.mode==='navigate')return await c.match(r,{ignoreSearch:true})||await c.match(new URL('index.html',self.registration.scope).href)||Response.error();
+    return await c.match(r,{ignoreSearch:true})||Response.error();
+  }));
 });

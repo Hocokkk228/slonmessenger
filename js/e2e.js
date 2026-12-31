@@ -7,9 +7,9 @@
 //   зашифрованный ключом бэкапа. Ключ бэкапа запечатан паролем — новое
 //   устройство после входа по паролю открывает всю историю. Сервер не может.
 // • Файлы шифруются своим ключом до загрузки; ключ едет внутри сообщения.
-// • Собеседник на старой версии (без ключей) — пишем как раньше, без шифрования.
+// • Пока нет доступного устройства собеседника, личное сообщение ждёт в очереди.
 // ════════════════════════════════════════
-let _e2eOn=false;                  // ключи устройства есть и зарегистрированы, ключ бэкапа открыт
+let _e2eOn=false;                  // регистрация подтверждена, бэкап может загрузиться позже
 let _e2eMe=null;                   // {deviceId, identity, spk, oldSpks, opks, nextOpk}
 let _e2eVk=null;                   // ключ бэкапа истории (base64)
 let _e2eUser=null,_e2eIniting=false;
@@ -20,9 +20,10 @@ let _e2eChain=Promise.resolve();   // все операции с сессиям�
 // вкладок (Web Locks), а ключи устройства перечитываются из IDB под замком (другая вкладка могла
 // потратить одноразовый предключ или сменить подписанный).
 const _e2eQ=fn=>{
+  const owner=myUsername;
   const run=async()=>{
-    const go=async()=>{if(_e2eMe&&_e2eUser===myUsername){const f=await _e2eLoad();if(f&&f.deviceId===_e2eMe.deviceId)_e2eMe=f;}return fn();};
-    return navigator.locks?navigator.locks.request('slon-e2e:'+myUsername,go):go();
+    const go=async()=>{if(owner!==myUsername)throw Error('Смена аккаунта');if(_e2eMe&&_e2eUser===myUsername){const f=await _e2eLoad();if(f&&f.deviceId===_e2eMe.deviceId)_e2eMe=f;}return fn();};
+    return navigator.locks?navigator.locks.request('slon-e2e:'+owner,go):go();
   };
   const p=_e2eChain.then(run,run);_e2eChain=p.catch(()=>{});return p;
 };
@@ -32,7 +33,7 @@ const _e2eEnc=o=>E2E.te.encode(JSON.stringify(o));
 const _e2eDec=b=>JSON.parse(E2E.td.decode(b));
 
 // ── Ключи устройства ──
-async function _e2eLoad(){return await _idb.get(_e2eK('ident'));}
+async function _e2eLoad(){return await _idb.get(_e2eK('ident'),true);}
 async function _e2eSave(){if(_e2eMe)await _idb.put(_e2eK('ident'),_e2eMe);}
 async function _e2eRegister(){
   const opks=Object.entries(_e2eMe.opks).map(([id,k])=>({id:+id,pub:k.pub,priv:k.priv}));
@@ -44,7 +45,8 @@ async function _e2eRegister(){
 // Сверяем при каждом запуске и перерегистрируемся.
 async function _e2eVerifyReg(){
   const d=await api('/e2e/devices?u='+encodeURIComponent(myUsername));
-  const mine=(d.devices&&d.devices[myUsername])||[];
+  const mine=d.devices?.[myUsername];
+  if(!Array.isArray(mine)||!_e2eMe||_e2eUser!==myUsername)throw Error('Справочник устройств недоступен');
   const x=mine.find(v=>+v.d===+_e2eMe.deviceId);
   const ik=E2E.bundleOf(_e2eMe.identity,_e2eMe.spk,[]).ik;
   if(x&&x.ik===ik)return;
@@ -74,39 +76,87 @@ async function _e2eRotateSpk0(){
   _e2eMe.spk=spk;await _e2eSave();
   await api('/e2e/prekeys',{deviceId:_e2eMe.deviceId,spk:{id:spk.id,pub:E2E.b64(spk.pub),sig:E2E.b64(spk.sig)}});
 }
-async function _e2eInit(){
-  if(_e2eIniting||!myUsername||typeof _apiToken!=='function'||!_apiToken()||typeof E2E==='undefined')return;
-  if(_e2eUser===myUsername&&_e2eOn)return;
-  _e2eIniting=true;
-  try{
-    if(_e2eUser!==myUsername){_e2eOn=false;_e2eMe=null;_e2eVk=null;}
-    _e2eUser=myUsername;
-    try{if(!crypto.subtle)throw 0;await crypto.subtle.generateKey({name:'X25519'},false,['deriveBits']);}
-    catch(e){console.warn('[e2e] браузер не умеет X25519 — шифрование недоступно');return;}
-    _e2eMe=await _e2eLoad();
-    if(!_e2eMe){
-      const identity=await E2E.newIdentity();
-      const spk=await E2E.newSignedPreKey(identity,1);
-      const opks={};for(const k of await E2E.newPreKeys(1,60))opks[k.id]={pub:k.pub,priv:k.priv};
-      _e2eMe={deviceId:1+Math.floor(Math.random()*2147483000),identity,spk,oldSpks:[],opks,nextOpk:61};
-      await _e2eSave();
-      await _e2eRegister();
-    }else{
-      await _e2eVerifyReg().catch(e=>console.warn('[e2e] verify',e));
-      await _e2eTopUp().catch(()=>{});
-      await _e2eRotateSpk().catch(()=>{});
-    }
-    _e2eVk=await _idb.get(_e2eK('vk'));
-    _e2eOn=true;                                   // шифруем сразу; ключ бэкапа — только для сейфа истории
-    setTimeout(_e2eRepairPlaceholders,500);
+let _e2eChecked=0,_e2eAttempt=0,_e2eLastInit=0,_e2eVaultFull=false;
+function _e2eClearRuntime(){
+  _e2eOn=false;_e2eMe=null;_e2eVk=null;_e2ePins=null;_e2eChecked=0;
+  _e2eLastInit=0;_e2eVaultFull=false;
+  clearTimeout(_e2eRetryTimer);_e2eRetryTimer=0;_e2eDelay=4000;
+  for(const cache of [_e2eDevCache,_e2eWaiting,_e2eWaitRec,_e2eAsked,_e2eKeyAlert,_nkOk])
+    for(const k of Object.keys(cache))delete cache[k];
+}
+function _e2eInit(){
+  if(!myUsername||typeof _apiToken!=='function'||!_apiToken()||typeof E2E==='undefined')return Promise.resolve(false);
+  if(_e2eUser===myUsername&&_e2eOn)return Promise.resolve(true);
+  if(_e2eIniting&&_e2eUser===myUsername)return _e2eIniting;
+  const u=myUsername,attempt=++_e2eAttempt;
+  if(_e2eUser!==u)_e2eClearRuntime();
+  _e2eUser=u;_e2eLastInit=Date.now();
+  const current=()=>u===myUsername&&u===_e2eUser&&attempt===_e2eAttempt;
+  _e2eIniting=(async()=>{
+    // Первую генерацию тоже сериализуем между вкладками. Пока запись не
+    // сохранена, не объявляем временную личность устройством на сервере.
+    const created=await _e2eQ(async()=>{
+      if(!current())return;
+      let me=await _e2eLoad();
+      const fresh=!me;
+      if(fresh){
+        const identity=await E2E.newIdentity();
+        const spk=await E2E.newSignedPreKey(identity,1);
+        const opks={};for(const k of await E2E.newPreKeys(1,60))opks[k.id]={pub:k.pub,priv:k.priv};
+        me={deviceId:1+Math.floor(Math.random()*2147483000),identity,spk,oldSpks:[],opks,nextOpk:61};
+        if(!current())return;
+        if(!await _idb.put(_e2eK('ident'),me))throw Error('Не удалось сохранить данные устройства');
+      }
+      if(!current())return;
+      _e2eMe=me;
+      if(fresh)await _e2eRegister();else await _e2eVerifyReg();
+      if(current())_e2eChecked=Date.now();
+      return fresh;
+    });
+    if(!current())return false;
+    const vk=await _idb.get(_e2eK('vk'));
+    if(!current())return false;
+    _e2eVk=vk||_e2eVk;_e2eOn=true;
+    _e2eNotifyReady();
     _e2eNotifSync();
-    if(!_e2eVk)_e2eAskVkFromDevices();             // пароля не знаем — ключ пришлёт другое моё устройство
-    if(_e2eOn&&typeof _hubUp!=='undefined'&&_hubUp)_hubSend({t:'vault_sync',since:+(localStorage.getItem(_e2eK('vsince'))||0)});
-  }catch(e){console.warn('[e2e] init:',e);}
-  finally{_e2eIniting=false;}
+    if(!created){
+      _e2eTopUp().catch(()=>{});
+      _e2eRotateSpk().catch(()=>{});
+    }
+    if(typeof _hubUp!=='undefined'&&_hubUp&&!_hubAwaitingHistory()){
+      _hubSend({t:'vault_sync',since:_hubSince(_hubVaultKey())});
+    }
+    return true;
+  })().catch(()=>false).finally(()=>{if(attempt===_e2eAttempt)_e2eIniting=false;});
+  return _e2eIniting;
+}
+function _hubAwaitingHistory(){
+  return typeof _hubAwaitVault!=='undefined'&&_hubAwaitVault;
+}
+function _e2eNotifyReady(){
+  const u=myUsername;
+  if(!_e2eVk)_e2eAskVkFromDevices();
+  setTimeout(()=>{
+    if(_e2eOn&&u===myUsername&&_e2eUser===u){
+      _e2eRepairPlaceholders();
+      _e2eOutboxFlush().catch(()=>{});
+    }
+  },500);
+}
+// При первом подтверждённом ответе журнала повторяем пропущенные запросы.
+// Простой переход сети не заменяет локальные ключи устройства.
+function _e2eConnected(){
+  _e2eDelay=4000;
+  if(!_e2eOn||_e2eUser!==myUsername){_e2eInit();return;}
+  for(const k of Object.keys(_e2eDevCache))delete _e2eDevCache[k];
+  if(Date.now()-_e2eChecked>60000){
+    const attempt=_e2eAttempt;
+    _e2eQ(_e2eVerifyReg).then(()=>{if(attempt===_e2eAttempt)_e2eChecked=Date.now();})
+      .catch(()=>{if(attempt===_e2eAttempt)_e2eOn=false;});
+  }
+  _e2eNotifyReady();
 }
 
-// ── Ключ бэкапа истории: запечатан паролем ──
 async function _e2eWrapWith(password){
   const pk=await E2E.passwordKey(password,myUsername);
   return E2E.b64(await E2E.sealBytes(pk,E2E.unb64(_e2eVk),'vk:'+myUsername));
@@ -128,7 +178,7 @@ async function _e2eOnPassword(password){
       if(r.wrapped&&r.wrapped!==(await _e2eWrapWith(password)))_e2eVk=await _e2eUnwrap(password,r.wrapped); // другое устройство успело первым
     }
     await _idb.put(_e2eK('vk'),_e2eVk);
-    _e2eOn=false;_e2eUser=null;_e2eInit();
+    if(_e2eOn&&_e2eUser===myUsername)_e2eRepairPlaceholders();else await _e2eInit();
   }catch(e){console.warn('[e2e] vault key:',e);}
 }
 // ── Ключ бэкапа между своими устройствами (вместо просьбы ввести пароль) ──
@@ -142,8 +192,9 @@ async function _e2eSelfSignal(p){
   if(!_e2eMe)return;
   if(p.type==='e2e_vk_req'&&_e2eVk&&p.d&&p.d!==_e2eMe.deviceId){
     await _e2eQ(async()=>{
+      if(!_e2eDevCache[myUsername]?.list.some(x=>+x.d===+p.d))delete _e2eDevCache[myUsername];
       const devs=(await _e2eDevices([myUsername]))[myUsername];
-      const dv=devs.find(x=>x.d===p.d);if(!dv)return;
+      const dv=devs.find(x=>+x.d===+p.d);if(!dv)return;
       const msg=await _e2eEncryptTo(myUsername,dv.d,dv.ik,_e2eEnc({vk:_e2eVk}));
       _hubSend({t:'send',to:myUsername,payload:{type:'e2e_vk',to:p.d,from:_e2eMe.deviceId,msg}});
     }).catch(e=>console.warn('[e2e] vk send',e));
@@ -175,7 +226,7 @@ async function _e2eSelfSignal(p){
       const vk=_e2eDec(plain).vk;if(!vk)return;
       _e2eVk=vk;await _idb.put(_e2eK('vk'),vk);
       // история: забираем сейф заново и перепроверяем «зашифрованные» сообщения
-      try{localStorage.removeItem(_e2eK('vsince'));}catch(e){}
+      try{localStorage.removeItem(_hubVaultKey());}catch(e){}
       if(typeof _hubUp!=='undefined'&&_hubUp)_hubSend({t:'vault_sync',since:0});
       for(const k of Object.keys(_e2eWaiting))_e2eRetry(k);
     }catch(e){console.warn('[e2e] vk recv',e);}
@@ -205,7 +256,7 @@ async function _e2eNotifSync(){
       _e2eMe.nk={pub:E2E.b64(pub),sig:E2E.b64(sig),priv:(await S.exportKey('jwk',k.privateKey)).d};
       await _e2eSave();
     }
-    const flag=_e2eK('nkreg');
+    const flag=_e2eK('nkreg:'+SRV_KIND);
     if(localStorage.getItem(flag)!==_e2eMe.nk.pub){
       await api('/e2e/nk',{deviceId:_e2eMe.deviceId,nk:_e2eMe.nk.pub,sig:_e2eMe.nk.sig});
       localStorage.setItem(flag,_e2eMe.nk.pub);
@@ -264,10 +315,13 @@ async function _e2ePinCheck(u,list){
   return ok;
 }
 async function _e2eDevices(users){
-  const need=users.filter(u=>!_e2eDevCache[u]||Date.now()-_e2eDevCache[u].ts>60000);
+  const need=users.filter(u=>!_e2eDevCache[u]?.list.length||Date.now()-_e2eDevCache[u].ts>60000);
   if(need.length){
-    const d=await api('/e2e/devices?u='+need.join(','));
-    for(const u of need)_e2eDevCache[u]={ts:Date.now(),list:await _e2ePinCheck(u,d.devices?.[u]||[])};
+    const d=await api('/e2e/devices?u='+need.map(encodeURIComponent).join(','),undefined,{retry:false});
+    for(const u of need){
+      if(!Array.isArray(d.devices?.[u]))throw Error('Справочник устройств недоступен');
+      _e2eDevCache[u]={ts:Date.now(),list:await _e2ePinCheck(u,d.devices[u])};
+    }
   }
   const out={};for(const u of users)out[u]=_e2eDevCache[u].list;
   return out;
@@ -301,7 +355,7 @@ async function _e2eSeal(chat,payload){
     const bytes=_e2eEnc(payload),from={u:myUsername,d:_e2eMe.deviceId};
     const peer={},self={},n={},prev=_e2ePreviewOf(payload);
     if(chat!=='saved')for(const x of devs[chat]){
-      try{peer[_e2eAddr(chat,x.d)]=await _e2eEncryptTo(chat,x.d,x.ik,bytes);}catch(e){console.warn('[e2e] to',chat,x.d,e);continue;}
+      try{peer[_e2eAddr(chat,x.d)]=await _e2eEncryptTo(chat,x.d,x.ik,bytes);}catch(e){delete _e2eDevCache[chat];continue;}
       try{const s=await _e2eSealNotif(x,prev);if(s)n[_e2eAddr(chat,x.d)]=s;}catch(e){}
     }
     for(const x of devs[myUsername]){
@@ -360,14 +414,25 @@ async function _e2eVaultGet(key){
   try{return _e2eDec(await E2E.openBytes(_e2eVk,E2E.unb64(blob),'vault:'+myUsername+':'+key));}catch(e){return null;}
 }
 // Пришли записи сейфа (при подключении и живьём с других устройств)
-async function _e2eOnVault(items){
-  let max=+(localStorage.getItem(_e2eK('vsince'))||0);
+async function _e2eOnVault(items,batch=false){
+  const u=myUsername,store=_hubVaultKey();
+  let max=_hubSince(store);
   for(const it of items||[]){
-    await _idb.put(_e2eK('v:'+it.key),it.blob);
+    if(u!==myUsername)return false;
+    const stored=await _idb.put(_e2eK('v:'+it.key),it.blob).catch(()=>false);
+    if(u!==myUsername)return false;
+    if(!stored){
+      if(!_e2eVaultFull)toast('Не удалось сохранить историю. Проверь свободное место на устройстве');
+      _e2eVaultFull=true;
+      return false;
+    }
     if(it.upd>max)max=it.upd;
     if(_e2eWaiting[it.key])_e2eRetry(it.key);
   }
-  try{localStorage.setItem(_e2eK('vsince'),String(max));}catch(e){}
+  if(batch)_e2eVaultFull=false;
+  if(_e2eVaultFull)return false;
+  try{if(max>_hubSince(store))localStorage.setItem(store,String(max));}catch(e){return false;}
+  return true;
 }
 // Починка: сообщения-заглушки «Зашифрованное сообщение…» перерасшифровываем.
 // Их шифр на сервере цел — просто когда-то расшифровка не успела начаться.
@@ -386,25 +451,26 @@ function _e2eRepairPlaceholders(){
 
 // Сообщение было «недоступно» — ключ появился, перерисовываем
 function _e2eRetry(key){
-  const rec=_e2eWaiting[key];delete _e2eWaiting[key];
+  const rec=_e2eWaiting[key];
   if(!rec||!chatHist[rec.chat])return;
-  _mlOnAdd(key,rec);
+  _mlOnAdd(key,rec).catch(()=>{});
 }
 
 // Открыть запись журнала → расшифрованное содержимое (или null)
-// Ключи устройства ещё грузятся — ждём (до ~15 с), иначе сообщение ошибочно станет «недоступным»
+// На всю пачку один запуск. Если хранилище недоступно, не добавляем
+// по 15 секунд ожидания на каждое сообщение.
 async function _e2eWaitReady(){
-  for(let i=0;i<75&&!(_e2eMe&&_e2eUser===myUsername);i++){
-    if(!_e2eIniting&&!_e2eMe)_e2eInit();
-    await new Promise(r=>setTimeout(r,200));
-  }
-  return !!_e2eMe;
+  if(_e2eMe&&_e2eUser===myUsername)return;
+  if(_e2eIniting&&_e2eUser===myUsername)await _e2eIniting;
+  else if(_e2eUser!==myUsername||Date.now()-_e2eLastInit>5000)await _e2eInit();
 }
 async function _e2eOpen(key,rec){
-  const ev=rec.ev||0;
+  const ev=rec.ev||0,owner=myUsername;
   await _e2eWaitReady();
+  if(!owner||owner!==myUsername)return null;
   const cached=await _idb.get(_e2eK('p:'+key+':'+ev));
-  if(cached)return cached;
+  if(owner!==myUsername)return null;
+  if(cached){delete _e2eWaiting[key];return cached;}
   return _e2eQ(async()=>{
     const again=await _idb.get(_e2eK('p:'+key+':'+ev));if(again)return again;
     const my=_e2eMe&&rec.e?.c?.[_e2eAddr(myUsername,_e2eMe.deviceId)];
@@ -418,6 +484,7 @@ async function _e2eOpen(key,rec){
       if(v&&(v.ev||0)>=ev)payload=v.p;
     }
     if(!payload){_e2eWaiting[key]=rec;_e2eAskResend(key,rec);return null;}
+    delete _e2eWaiting[key];delete _e2eWaitRec[key];delete _e2eAsked[key];
     await _idb.put(_e2eK('p:'+key+':'+ev),payload);
     if(my)_e2eVaultPut(key,ev,payload);         // для будущих устройств
     return payload;
@@ -433,10 +500,12 @@ const _e2eWaitRec={};   // ключ → запись журнала (чтобы 
 function _e2eAskResend(key,rec){
   const from=rec&&rec.e&&rec.e.from;
   if(!from||!from.u||_e2eAsked[key]||!_e2eMe)return;
-  _e2eAsked[key]=1;_e2eWaitRec[key]=rec;
+  const owner=myUsername;
+  _e2eAsked[key]=Date.now();_e2eWaitRec[key]=rec;
   // сейф с другого моего устройства может успеть раньше — подождём немного
   setTimeout(()=>{
-    if(!_e2eWaiting[key])return;
+    if(!_e2eWaiting[key]||owner!==myUsername||!_e2eMe)return;
+    if(typeof _hubUp==='undefined'||!_hubUp){delete _e2eAsked[key];return;}
     // мои другие устройства: у кого сообщение открыто — перешифрует для этого устройства
     if(typeof _hubSend==='function')_hubSend({t:'send',to:myUsername,payload:{type:'e2e_need',key,d:_e2eMe.deviceId}});
     // отправитель (если это не я сам) — перешифрует заново
@@ -467,10 +536,12 @@ async function _e2eResend(pid,key,dev){
 async function _e2ePost(chat,key,rec){
   const payload={};
   for(const f of ['k','text','name','mime','size','dur','wave','m','mk','reply','gift','gid','price','caption'])if(rec[f]!=null)payload[f]=rec[f];
-  const sealed=await _e2eSeal(chat,payload).catch(e=>{console.warn('[e2e] seal',e);return null;});
-  if(!sealed)return false;
+  const owner=myUsername;
+  const sealed=await _e2eSeal(chat,payload).catch(()=>null);
+  if(!sealed||owner!==myUsername||_e2eUser!==owner)return false;
   await _idb.put(_e2eK('p:'+key+':0'),payload);
-  _e2eVaultPut(key,0,payload);
+  if(owner!==myUsername||_e2eUser!==owner)return false;
+  _e2eVaultPut(key,0,payload).catch(()=>{});
   const base={id:rec.id,ts:rec.ts,k:'e2e'};
   const recPeer={...base,e:sealed.peer};if(Object.keys(sealed.n||{}).length)recPeer.n=sealed.n;
   const ok=_hubSend({t:'ml_post',chat,key,rec:{...base,e:sealed.self},recPeer});
@@ -513,7 +584,7 @@ async function _e2eFetchMedia(mid,mk,mime){
 async function _e2eLogout(){
   try{if(_e2eMe)await api('/e2e/remove',{deviceId:_e2eMe.deviceId});}catch(e){}
   try{await _idb.del(_e2eK('ident'));await _idb.del(_e2eK('vk'));}catch(e){}
-  _e2eOn=false;_e2eMe=null;_e2eVk=null;_e2eUser=null;
+  _e2eAttempt++;_e2eIniting=false;_e2eClearRuntime();_e2eUser=null;
 }
 
 // Код безопасности с собеседником (сравнить при встрече — как в Signal)
@@ -531,28 +602,67 @@ async function _e2eSafetyCode(peer){
 // а собеседник уже на шифровании — сообщение ждёт, а не уходит открытым текстом.
 const _e2eObKey=()=>_e2eK('outbox');
 function _e2eObGet(){try{return JSON.parse(localStorage.getItem(_e2eObKey())||'[]');}catch(e){return [];}}
-function _e2eObSet(a){try{localStorage.setItem(_e2eObKey(),JSON.stringify(a));}catch(e){console.warn('[e2e] outbox save failed',e);}}
-function _e2eOutboxAdd(chat,key,rec){
-  const a=_e2eObGet();if(!a.some(x=>x.key===key))a.push({chat,key,rec});_e2eObSet(a);
-  const m=(chatHist[chat]||[]).find(x=>x.id===rec.id);if(m){m.status='wait';if(typeof _updateMsgStatus==='function')_updateMsgStatus(rec.id,'wait');}
-}
-let _e2eObBusy=false;
-async function _e2eOutboxFlush(){
-  if(_e2eObBusy||!_e2eOn||typeof _hubUp==='undefined'||!_hubUp||!myUsername)return;
-  const a=_e2eObGet();if(!a.length)return;
-  _e2eObBusy=true;
+function _e2eObSet(a){
   try{
-    for(const it of a){
-      if(!await _e2ePost(it.chat,it.key,it.rec).catch(()=>false))continue;
-      _e2eObSet(_e2eObGet().filter(x=>x.key!==it.key));
-      const m=(chatHist[it.chat]||[]).find(x=>x.id===it.rec.id);
-      if(m&&m.status==='wait'){m.status='sent';_updateMsgStatus(it.rec.id,'sent');saveAll();}
-    }
-  }finally{_e2eObBusy=false;}
+    if(a.length)localStorage.setItem(_e2eObKey(),JSON.stringify(a));
+    else localStorage.removeItem(_e2eObKey());
+  }catch(e){toast('Очередь не сохранена. Освободи место на устройстве');return false;}
+  if(typeof _obBadge==='function')_obBadge();
+  return true;
 }
-setInterval(()=>{_e2eOutboxFlush().catch(()=>{});},4000);
+function _e2eUpdateQueued(key,text){
+  const a=_e2eObGet(),i=a.findIndex(it=>it.key===key);
+  if(i<0)return false;
+  if(text==null)a.splice(i,1);else a[i].rec.text=text;
+  return _e2eObSet(a);
+}
+let _e2eObBusy=false,_e2eRetryTimer=0,_e2eDelay=4000;
+function _e2eScheduleOutbox(){
+  if(_e2eRetryTimer||!myUsername||!_e2eObGet().length)return;
+  _e2eRetryTimer=setTimeout(()=>{
+    _e2eRetryTimer=0;_e2eOutboxFlush().catch(()=>{});
+  },_e2eDelay);
+}
+function _e2eOutboxAdd(chat,key,rec){
+  const a=_e2eObGet();
+  if(!a.some(x=>x.key===key))a.push({chat,key,rec});
+  const saved=_e2eObSet(a);
+  const m=(chatHist[chat]||[]).find(x=>x.id===rec.id);
+  if(m){m.status='wait';if(typeof _updateMsgStatus==='function')_updateMsgStatus(rec.id,'wait');}
+  if(saved&&_hubUp)_e2eScheduleOutbox();
+  return saved;
+}
+async function _e2eOutboxFlush(){
+  if(_e2eObBusy||!_e2eOn||typeof _hubUp==='undefined'||!_hubUp||!myUsername||_e2eUser!==myUsername)return;
+  clearTimeout(_e2eRetryTimer);_e2eRetryTimer=0;
+  if(!_e2eObGet().length)return;
+  const owner=myUsername;
+  _e2eObBusy=true;
+  const flush=async()=>{
+    if(owner!==myUsername)return;
+    const pending=_e2eObGet(),waiting=new Set();
+    let changed=false;
+    for(const it of pending){
+      if(owner!==myUsername||!_hubUp||!_e2eOn)return;
+      if(waiting.has(it.chat)||!it.rec?.id||!it.key)continue;
+      const item=_e2eObGet().find(x=>x.key===it.key);
+      if(!item)continue;
+      if(!await _e2ePost(item.chat,item.key,item.rec).catch(()=>false)){
+        waiting.add(item.chat);continue;
+      }
+      if(owner!==myUsername)return;
+      _e2eUpdateQueued(item.key,null);
+      const m=(chatHist[item.chat]||[]).find(x=>x.id===item.rec.id);
+      if(m&&m.status==='wait'){m.status='sent';_updateMsgStatus(item.rec.id,'sent');changed=true;}
+    }
+    _e2eDelay=waiting.size&&!changed?Math.min(_e2eDelay*2,30000):4000;
+    if(changed)saveAll();
+  };
+  try{await (navigator.locks?navigator.locks.request('slon-outbox:'+owner,flush):flush());}
+  finally{_e2eObBusy=false;if(_hubUp)_e2eScheduleOutbox();}
+}
 
-setInterval(()=>{if(_fbMode&&myUsername&&!_e2eOn)_e2eInit();},5000);
+setInterval(()=>{if((_fbMode||_hubUp)&&myUsername&&!_e2eOn&&!_e2eIniting)_e2eInit();},5000);
 // нет ключа бэкапа — периодически просим у своих устройств (вдруг другое устройство появилось в сети)
 setInterval(()=>{if(_e2eOn&&!_e2eVk)_e2eAskVkFromDevices();},60000);
 setInterval(()=>{if(_e2eOn){_e2eTopUp().catch(()=>{});_e2eRotateSpk().catch(()=>{});}},6*3600e3);

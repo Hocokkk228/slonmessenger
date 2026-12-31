@@ -5,15 +5,17 @@
 // Выбранная вкладка — «капля», которая перетекает между кнопками с растяжением.
 // Свайп по доку влево/вправо — на другую страницу (из музыки — обратно к чатам).
 (function(){
-  const mob=()=>window.innerWidth<=640;
+  const mob=()=>_compactUI;
+  // Единая сетка 24 × 24. Обводка остаётся чёткой при подъёме линзы.
+  const icon=d=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';
   const ICO={
-    chats:'<svg viewBox="0 0 24 24"><path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/></svg>',
-    contacts:'<svg viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>',
-    music:'<svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>',
-    settings:'<svg viewBox="0 0 24 24"><path d="M19.14 12.94a7.14 7.14 0 0 0 0-1.88l2.03-1.58-1.92-3.32-2.39.96a7 7 0 0 0-1.63-.94L14.9 3.5h-3.8l-.37 2.68c-.59.24-1.13.55-1.63.94l-2.39-.96-1.92 3.32 2.03 1.58a7.14 7.14 0 0 0 0 1.88L4.79 14.5l1.92 3.32 2.39-.96c.5.39 1.04.7 1.63.94l.37 2.7h3.8l.37-2.7c.59-.24 1.13-.55 1.63-.94l2.39.96 1.92-3.32zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>',
-    home:'<svg viewBox="0 0 24 24"><path d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z"/></svg>',
-    search:'<svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>',
-    lib:'<svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>'
+    chats:icon('<path class="sdk-solid" d="M21.5 11.2c0 4.7-4.1 8.3-9.5 8.3-1.3 0-2.6-.2-3.8-.6L3 21l1.5-4.7c-1.3-1.4-2-3.1-2-5.1C2.5 6.6 6.8 3 12 3s9.5 3.6 9.5 8.2Z"/>'),
+    contacts:icon('<circle cx="9.2" cy="7.5" r="3.9"/><path d="M2 19.2c0-3.4 3.7-5.3 7.2-5.3s7.3 1.9 7.3 5.3c0 .9-.6 1.3-1.6 1.3H3.5c-1 0-1.5-.4-1.5-1.3Zm14-15c3.9.4 4.5 6.2.3 7m1.8 3c2.4.7 4 2.2 4 4.6 0 .9-.6 1.3-1.5 1.3H20"/>'),
+    music:icon('<path d="M9 17.4V6.8q0-1.4 1.3-1.7L19 3.2q1.2-.3 1.2.9v11.2M9 9l11.2-2.4"/><g fill="currentColor" stroke="none"><ellipse cx="6.4" cy="18.2" rx="3.7" ry="3" transform="rotate(-16 6.4 18.2)"/><ellipse cx="17.5" cy="15.9" rx="3.7" ry="3" transform="rotate(-16 17.5 15.9)"/></g>'),
+    settings:icon('<path d="m10.5 2-1 2.5-1.9.8L5 4.4 3 7.1l1.1 2.3-.6 1.8-2 1.3.8 3.2 2.5.4 1.3 1.6-.2 2.3 3.1 1.4 1.7-1.7h2.6l1.7 1.7 3.1-1.4-.2-2.3 1.3-1.6 2.5-.4.8-3.2-2-1.3-.6-1.8L21 7.1l-2-2.7-2.6.9-1.9-.8-1-2.5Z"/><circle cx="12" cy="12" r="3.6"/>'),
+    home:icon('<path class="sdk-solid" d="m2 11 8.7-7.5a2 2 0 0 1 2.6 0L22 11h-2v8a1.5 1.5 0 0 1-1.5 1.5H15V14H9v6.5H5.5A1.5 1.5 0 0 1 4 19v-8Z"/>'),
+    search:icon('<circle cx="10.5" cy="10.5" r="7.4"/><path d="m16 16 5.5 5.5" stroke-width="2.4"/>'),
+    lib:icon('<rect x="3.2" y="7.4" width="17.6" height="13.8" rx="3"/><path d="M6 4.2h12M9 1.4h6m-4.7 16h.8c1.4 0 1.7-.5 1.7-1.5v-4.1l3-.7"/>')
   };
   const PAGES={
     main:[['chats','Чаты'],['contacts','Контакты'],['music','Музыка'],['settings','Настройки']],
@@ -21,52 +23,51 @@
   };
   let dock=null,page='main',active='chats';
   function build(){
-    dock=document.createElement('nav');dock.id='sDock';dock.className='sdock';
+    dock=document.createElement('nav');dock.id='sDock';dock.className='sdock off';dock.setAttribute('aria-label','Разделы');
     dock.innerHTML='<div class="sdock-glass"></div><div class="sdock-ind"></div>'+
       Object.entries(PAGES).map(([p,tabs])=>`<div class="sdock-page" data-p="${p}">${tabs.map(([k,t])=>
         `<button data-k="${k}" onclick="_dockTap('${p}','${k}')"><span class="sdk-ico${k==='settings'?' sdk-av':''}">${ICO[k]}${k==='chats'?'<b class="sdk-badge"></b>':''}</span><span class="sdk-lbl">${t}</span></button>`).join('')}</div>`).join('');
     document.body.appendChild(dock);
+    dock.dataset.p=page;
+    dock.querySelector('[data-p=music]').inert=true;
     swipe();
-    setTimeout(()=>moveInd(true),60);
+    window._winterMount?.(dock);
+    window._glassRefresh?.();
   }
-  // капля: переезжает под кнопку с растяжением (как жидкость)
-  function moveInd(instant){
-    const pg=dock.querySelector(`.sdock-page[data-p="${page}"]`),b=pg&&pg.querySelector(`button[data-k="${active}"]`),ind=dock.querySelector('.sdock-ind');
-    if(!ind)return;
-    if(!b){ind.style.opacity='0';return;}
-    // по раскладке (offsetLeft), а не по экрану — страница дока может ещё въезжать с трансформацией
-    const x=b.offsetLeft+pg.offsetLeft+4,w=b.offsetWidth-8,prev=parseFloat(ind.dataset.x||x);
-    ind.style.opacity='1';
-    if(instant){ind.style.transition='none';}
-    else{ind.style.transition='';ind.classList.remove('flow');void ind.offsetWidth;if(Math.abs(prev-x)>2)ind.classList.add('flow');}
-    ind.style.transform=`translateX(${x}px)`;ind.style.width=w+'px';ind.dataset.x=x;
-    if(instant)requestAnimationFrame(()=>{ind.style.transition='';});
-    dock.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+  // Ширина и шаг вычисляются в CSS. Не измеряем DOM во время анимации.
+  let index=-1,gesture=null,frame=0,dirty=true;
+  function select(i,preview=false){
+    if(i===index&&!preview)return;
+    const buttons=dock.querySelectorAll('.sdock-page[data-p="'+page+'"] button');
+    for(let n=0;n<buttons.length;n++){
+      buttons[n].classList.toggle('on',n===i);
+      if(!preview)buttons[n].setAttribute('aria-current',n===i?'page':'false');
+    }
+    const ind=dock.querySelector('.sdock-ind');
+    ind.style.opacity=i<0?'0':'1';
+    if(!preview&&i>=0)ind.style.transform='translate3d('+i*100+'%,0,0)';
+    index=i;
   }
-  // смена страницы дока: старая «растекается», новая вылетает
   function setPage(p){
     if(p===page)return;
-    const dir=p==='music'?1:-1;page=p;
-    dock.classList.remove('melt-l','melt-r');void dock.offsetWidth;dock.classList.add(dir>0?'melt-l':'melt-r');
-    dock.dataset.p=p;
-    setTimeout(()=>moveInd(false),60);
+    page=p;index=-1;dock.dataset.p=p;
+    dock.querySelectorAll('.sdock-page').forEach(el=>{el.inert=el.dataset.p!==p;});
   }
   window._dockTap=function(p,k){
-    if(p==='main'){active=k;if(typeof _tabGo==='function')_tabGo(k);}
-    else{active=k;if(typeof _mxTab==='function')_mxTab(k);}
-    moveInd(false);
+    if(p==='main')_tabGo(k);
+    else _mxTab(k);
+    schedule();
   };
   // что сейчас на экране → страница и вкладка
   function state(){
     // экран входа/регистрации (или ещё не вошли) — дока нет
     const ov=document.getElementById('usernameOverlay');
     if(typeof myUsername==='undefined'||!myUsername||(ov&&ov.classList.contains('show')))return null;
-    if(document.getElementById('lgGate'))return null;                         // окно соглашения
-    if(document.querySelector('#mmFp,#pxKara'))return null;
+    if([...overlays].some(id=>document.getElementById(id)))return null;
     const cs=document.getElementById('callScreen');
     if(cs&&(cs.classList.contains('show')||cs.classList.contains('active')))return null;
 
-    const sp=document.getElementById('spPanel'),top=sp&&sp.classList.contains('open')?[...sp.querySelectorAll('.sp-page')].pop():null;
+    const sp=document.getElementById('spPanel'),top=sp&&sp.classList.contains('open')?_spTopPage():null;
     if(top&&(top.classList.contains('mx-page')||top.querySelector('#mmPlPage,#mxLiked,#mxGroup,#mmOfList'))){
       return {p:'music',k:top.classList.contains('mx-page')&&typeof _mxS!=='undefined'?_mxS.tab:''};}
     if(sp&&sp.classList.contains('open'))return {p:'main',k:top?'':'settings'};
@@ -77,53 +78,133 @@
 
     return {p:'main',k:'chats'};
   }
+  let lastAvatar=null;
   function sync(){
+    frame=0;
     if(!mob()){if(dock)dock.classList.add('off');return;}
     if(!dock)build();
     const st=state();
-    const was=dock.classList.contains('off');
     dock.classList.toggle('off',!st);
-    if(!st)return;
-    if(was)setTimeout(()=>moveInd(true),30);   // док снова показался — капля сразу на месте
-    if(st.p!==page)setPage(st.p);
-    if(st.k!==active){active=st.k;moveInd(false);}
-    // счётчик и аватарка
-    let n=0;document.querySelectorAll('[id^="badge-"]').forEach(e=>{const v=parseInt(e.textContent,10);if(v>0)n+=v;});
-    const bd=dock.querySelector('.sdk-badge'),s=n>99?'99+':n?String(n):'';if(bd&&bd.textContent!==s)bd.textContent=s;
-    const av=dock.querySelector('.sdk-av');
-    if(av&&typeof myAvatar!=='undefined'&&myAvatar&&av.dataset.src!==myAvatar){av.dataset.src=myAvatar;av.innerHTML='<img src="'+myAvatar+'" alt="">';}
+    dock.inert=!st;
+    if(!st){if(gesture)finish(null);return;}
+    if(gesture&&(page!==st.p||active!==st.k))finish(null);
+    setPage(st.p);active=st.k;
+    if(!gesture)select(PAGES[page].findIndex(x=>x[0]===active));
+    if(dirty){
+      dirty=false;
+      let n=0;
+      document.querySelectorAll('#sidebar .sb-badge').forEach(el=>{n+=parseInt(el.textContent,10)||0;});
+      const bd=dock.querySelector('.sdk-badge'),s=n>99?'99+':n?String(n):'';
+      if(bd.textContent!==s)bd.textContent=s;
+    }
+    if(myAvatar!==lastAvatar){
+      const av=dock.querySelector('.sdk-av');lastAvatar=myAvatar;
+      av.classList.toggle('has-photo',!!myAvatar);
+      if(myAvatar){const img=new Image();img.alt='';img.src=myAvatar;av.replaceChildren(img);}
+      else av.innerHTML=ICO.settings;
+    }
   }
-  setInterval(sync,350);
-  addEventListener('resize',()=>{if(dock)moveInd(true);});
-  // свайп по доку: в музыке вправо → к чатам; на основной влево → в музыку
-  function swipe(){
-    let x0=0,y0=0,t0=0,go=false;
-    dock.addEventListener('touchstart',e=>{
-      const t=e.touches[0];x0=t.clientX;y0=t.clientY;t0=Date.now();go=true;
-    },{passive:true});
-    dock.addEventListener('touchmove',e=>{
-      if(!go)return;
-      const t=e.touches[0],dx=t.clientX-x0,dy=t.clientY-y0;
-      if(Math.abs(dy)>Math.abs(dx)*1.3&&Math.abs(dy)>22){go=false;dock.style.removeProperty('--sd-drag');return;}
-      dock.style.setProperty('--sd-drag',Math.max(-50,Math.min(50,dx*.4))+'px');
-    },{passive:true});
-    const onEnd=e=>{
-      if(!go)return;go=false;dock.style.removeProperty('--sd-drag');
-      const t=(e.changedTouches&&e.changedTouches[0])||{};
-      const dx=(t.clientX||0)-x0;
-      const dt=Date.now()-t0;
-      const fast=Math.abs(dx)>25&&dt<320;
-      if(Math.abs(dx)>=40||fast){
-        if(page==='music'&&dx>0){
-          if(typeof _tabGo==='function')_tabGo('chats');
-          else if(typeof closeMyProfilePanel==='function')closeMyProfilePanel();
-          active='chats';setPage('main');
-        }else if(page==='main'&&dx<0){
-          if(typeof _dockTap==='function')_dockTap('main','music');
-        }
+  function schedule(){
+    if(!frame&&!document.hidden)frame=requestAnimationFrame(sync);
+  }
+  // Наблюдаем только за корнями экранов. Изменения текста и таймера песни сюда не попадают.
+  const screens=new MutationObserver(schedule);
+  for(const id of ['sidebar','usernameOverlay','callScreen','contactsPanel','spPanel']){
+    const el=document.getElementById(id);
+    if(el)screens.observe(el,{attributes:true,attributeFilter:['class'],childList:id==='spPanel'});
+  }
+  const overlays=new Set(['mmFp','pxKara','lgGate','updAsk','lgDoc','bgAsk']);
+  new MutationObserver(records=>{
+    for(const r of records)for(const nodes of [r.addedNodes,r.removedNodes]){
+      for(const node of nodes)if(overlays.has(node.id)){schedule();return;}
+    }
+  }).observe(document.body,{childList:true});
+  const badges=new MutationObserver(records=>{
+    if(dirty)return;
+    for(const r of records){
+      if(r.target.id?.startsWith('badge-')||r.target.classList?.contains('sb-badge')||r.target===list||r.target===archive){
+        dirty=true;schedule();return;
       }
-    };
-    dock.addEventListener('touchend',onEnd,{passive:true});
-    dock.addEventListener('touchcancel',onEnd,{passive:true});
+    }
+  });
+  const list=document.getElementById('sbList'),archive=document.getElementById('archiveList');
+  for(const el of [list,archive])if(el)badges.observe(el,{childList:true,subtree:true});
+  window._dockSync=schedule;
+  matchMedia('(max-width:640px)').addEventListener('change',schedule);
+  document.addEventListener('visibilitychange',schedule);
+  document.addEventListener('DOMContentLoaded',schedule);
+  schedule();
+
+  // Быстрый свайп переключает страницы. Удержание поднимает линзу
+  // и даёт тащить её по вкладкам, пока палец не отпущен.
+  let suppressUntil=0;
+  function drag(){
+    const g=gesture;if(!g||!g.held)return;
+    g.raf=0;
+    const x=(g.x-g.left)/g.step-.5;
+    const pos=Math.max(-.12,Math.min(PAGES[page].length-.88,x));
+    const i=Math.round(pos);
+    if(index!==i)select(i,true);
+    const stretch=Math.min(.18,Math.abs(g.x-g.prev)/g.step*.7);
+    g.ind.style.transform='translate3d('+pos*100+'%,0,0) scale('+(1.08+stretch)+','+(1.11-stretch/2)+')';
+    g.prev=g.x;
+  }
+  function finish(e){
+    const g=gesture;if(!g||(e&&e.pointerId!==g.id))return;
+    clearTimeout(g.timer);cancelAnimationFrame(g.raf);
+    if(e?.type==='pointerup'){g.x=e.clientX;g.y=e.clientY;}
+    const dx=g.x-g.x0,dy=g.y-g.y0;
+    const flick=Math.abs(dx)>Math.abs(dy)*1.3&&(Math.abs(dx)>42||Math.abs(dx)>25&&performance.now()-g.t<320);
+    if(g.held)drag();
+    const target=index;
+    gesture=null;
+    dock.classList.remove('holding','drag-page');
+    dock.style.removeProperty('--sd-drag');
+    g.ind.style.removeProperty('transform');
+    index=-2;
+    select(PAGES[page].findIndex(x=>x[0]===active));
+    const tap=!g.held&&!flick&&Math.abs(dx)<18&&Math.abs(dy)<18;
+    // У WebView после захвата указателя кнопкой синтетический click бывает потерян.
+    // На сенсоре завершаем тап здесь. Обычный click остаётся для мыши и клавиатуры.
+    const touch=e?.pointerType==='touch'||e?.pointerType==='pen';
+    if(!tap||touch)suppressUntil=performance.now()+450;
+    if(!e||e.type!=='pointerup'||Math.abs(dy)>60)return;
+    if(g.held&&target>=0){
+      const key=PAGES[page][target][0];
+      if(key!==active)window._dockTap(page,key);
+    }else if(flick){
+      if(page==='music'&&dx>0)window._dockTap('main','chats');
+      else if(page==='main'&&dx<0)window._dockTap('main','music');
+    }else if(touch&&tap)window._dockTap(page,g.key);
+  }
+  function swipe(){
+    dock.addEventListener('click',e=>{
+      if(e.detail&&performance.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation();}
+    },true);
+    dock.addEventListener('contextmenu',e=>e.preventDefault());
+    dock.addEventListener('pointerdown',e=>{
+      const btn=e.target.closest('button');
+      if(!btn||gesture||!e.isPrimary||e.button!==0)return;
+      suppressUntil=0;
+      const r=dock.getBoundingClientRect();
+      btn.setPointerCapture(e.pointerId);
+      const g=gesture={id:e.pointerId,key:btn.dataset.k,x0:e.clientX,x:e.clientX,y0:e.clientY,y:e.clientY,prev:e.clientX,
+        left:r.left+6,step:(r.width-12)/PAGES[page].length,ind:dock.querySelector('.sdock-ind'),t:performance.now()};
+      g.timer=setTimeout(()=>{
+        if(gesture!==g)return;
+        g.held=true;dock.classList.add('holding');drag();
+      },165);
+    });
+    dock.addEventListener('pointermove',e=>{
+      const g=gesture;if(!g||g.id!==e.pointerId)return;
+      g.x=e.clientX;g.y=e.clientY;
+      if(g.held){if(!g.raf)g.raf=requestAnimationFrame(drag);return;}
+      if(Math.abs(g.x-g.x0)<8&&Math.abs(g.y-g.y0)<8)return;
+      clearTimeout(g.timer);
+      dock.classList.add('drag-page');
+      dock.style.setProperty('--sd-drag',Math.max(-32,Math.min(32,(g.x-g.x0)*.32))+'px');
+    });
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])dock.addEventListener(type,finish);
+    addEventListener('blur',()=>finish(null));
   }
 })();

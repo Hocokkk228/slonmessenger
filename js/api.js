@@ -56,21 +56,26 @@ const _BG_API=SRV_KIND==='yc'?SLON_YC.gw:API_URL;
 // (считает облачным токеном и отвечает 403) — поэтому там свой заголовок X-Slon-Auth.
 function _authHeader(tok){return SRV_KIND==='yc'?{'X-Slon-Auth':tok}:{Authorization:'Bearer '+tok};}
 
-function _apiToken(u){
+function _apiToken(u,reserve=SRV_FO){
   u=u||myUsername;
-  try{if(SRV_FO){const c=localStorage.getItem('sl_tok_cf_'+u);if(c!=null)return JSON.parse(c)||'';}return JSON.parse(localStorage.getItem('sl_tok_'+u))||'';}catch(e){return '';}
+  try{if(reserve){const c=localStorage.getItem('sl_tok_cf_'+u);if(c!=null)return JSON.parse(c)||'';}return JSON.parse(localStorage.getItem('sl_tok_'+u))||'';}catch(e){return '';}
 }
 function _apiSetToken(u,t){const k=(SRV_FO?'sl_tok_cf_':'sl_tok_')+u;try{if(t)localStorage.setItem(k,JSON.stringify(t));else localStorage.removeItem(k);}catch(e){}}
 
 // Запрос к API. Ошибки бросаются как Error с .code и понятным .message
-// Сбои сервера/сети — повторяем (все наши запросы безопасно повторять)
+// Тайм-аут не говорит, успел ли сервер выполнить запрос. Повторяем только чтение
+// и записи с известной семантикой замены. Выдача одноразового пакета меняет БД.
+const _apiRepeatable=new Set(['/np','/plist','/e2e/nk','/e2e/prekeys','/legal/accept']);
 async function api(path,body,opts={}){
+  const canRetry=opts.retry??(body===undefined?!path.startsWith('/e2e/bundle'):_apiRepeatable.has(path));
+  const user=typeof myUsername==='string'?myUsername:'';
   for(let i=0;;i++){
     try{return await _apiOnce(path,body,opts);}
     catch(e){
-      const retry=(e.code==='network'||(e.status>=500&&e.status<600))&&i<2;
+      const retry=canRetry&&(e.code==='network'||e.code==='timeout'||(e.status>=500&&e.status<600))&&i<2;
       if(!retry)throw e;
       await new Promise(r=>setTimeout(r,600*(i+1)));
+      if(user!==(myUsername||''))throw e;
     }
   }
 }
@@ -78,11 +83,18 @@ async function _apiOnce(path,body,opts={}){
   const headers={'Content-Type':'application/json'};
   const tok=opts.token!==undefined?opts.token:_apiToken();
   if(tok)Object.assign(headers,_authHeader(tok));
-  let r;
+  const control=new AbortController();
+  const timer=setTimeout(()=>control.abort(),opts.timeoutMs||(body===undefined?12000:30000));
+  let r,d;
   try{
-    r=await fetch(_apiUrl(path),{method:body!==undefined?'POST':'GET',headers,body:body!==undefined?JSON.stringify(body):undefined});
-  }catch(e){const x=new Error('Нет интернета — проверь соединение');x.code='network';throw x;}
-  let d={};try{d=await r.json();}catch(e){}
+    r=await fetch(_apiUrl(path),{method:body!==undefined?'POST':'GET',headers,body:body!==undefined?JSON.stringify(body):undefined,signal:control.signal});
+    try{d=await r.json();}catch(e){if(r.ok||control.signal.aborted)throw e;d={};}
+    if(!d||typeof d!=='object')throw new Error();
+  }catch(e){
+    const timedOut=control.signal.aborted;
+    const x=new Error(timedOut?'Сервер не ответил вовремя':'Нет ответа сервера. Проверь соединение');
+    x.code=timedOut?'timeout':'network';throw x;
+  }finally{clearTimeout(timer);}
   if(!r.ok||d.ok===false){const x=new Error(d.message||('Ошибка сервера ('+r.status+')'));x.code=d.error||('http_'+r.status);x.status=r.status;throw x;}
   return d;
 }
@@ -105,11 +117,16 @@ async function _apiEnsureToken(){
 async function _apiCheckSession(){
   if(!myUsername)return;
   if(!_apiToken()){await _apiEnsureToken();return;}
+  const u=myUsername,session=_apiToken();
   try{await api('/auth/me');}
   catch(e){
+    if(myUsername!==u||_apiToken()!==session)return;
     // в резерве сессии с Яндекса может не быть — входим туда паролем, а не выходим из аккаунта (ключи бы стёрлись)
     if(e.status===401&&SRV_FO){_foNeedLogin();return;}
-    if(e.status===401){_apiSetToken(myUsername,'');toast('Сессия завершена — войди снова',5000);setTimeout(()=>doLogout(),2000);}
+    if(e.status===401&&e.code==='unauthorized'){
+      _apiSetToken(u,'');toast('Сессия завершена — войди снова',5000);
+      setTimeout(()=>{if(myUsername===u&&!_apiToken())doLogout();},2000);
+    }
   }
 }
 

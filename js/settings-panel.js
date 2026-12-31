@@ -119,7 +119,7 @@ Object.assign(_SP_ICONS,{
 // ── НАВИГАЦИЯ ВНУТРИ САЙДБАРА (стек страниц) ──
 // Каждая страница настроек выезжает справа, «назад» — уезжает обратно.
 // ════════════════════════════════════════
-let _spStack=[];
+let _spStack=[],_spCloseTimer=0;
 
 function _spPush(title,bodyHtml,opts={}){
   const panel=$('spPanel');
@@ -147,6 +147,7 @@ function _spPop(instant){
   under.classList.remove('sp-behind');
   if(instant){page.remove();return;}
   page.classList.remove('in');
+  window._dockSync?.();
   setTimeout(()=>page.remove(),420);
   // Базовый экран мог устареть (имя, фон и т.п.)
   if(!_spStack.length)_spRender(true);
@@ -170,14 +171,13 @@ Object.assign(_SP_ICONS,{back:'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.8
 // ── ОТКРЫТИЕ / ЗАКРЫТИЕ ПАНЕЛИ ──
 function openMyProfilePanel(){
   const panel=$('spPanel');if(!panel)return;
+  clearTimeout(_spCloseTimer);
   _spPopAll();
   _spRender();
   $('spScroll').scrollTop=0;
   $('spTopbar').classList.remove('solid');
   // На мобильном сайдбар — выезжающая шторка: сначала показываем её
-  if(window.innerWidth<=640&&!$('sidebar').classList.contains('open'))toggleSidebar();
-  // Перезапуск анимации появления карточек при каждом открытии
-  panel.classList.remove('open');void panel.offsetWidth;
+  if(_compactUI&&!$('sidebar').classList.contains('open'))toggleSidebar();
   panel.classList.add('open');panel.setAttribute('aria-hidden','false');
   if(typeof _avFrameReveal==='function')_avFrameReveal($('spAv'));
   $('sidebar').classList.add('sp-open');
@@ -189,7 +189,7 @@ function closeMyProfilePanel(){
   panel.classList.remove('open');panel.setAttribute('aria-hidden','true');
   $('sidebar').classList.remove('sp-open');
   _spCloseMenu();
-  setTimeout(_spPopAll,420);
+  _spCloseTimer=setTimeout(_spPopAll,420);
   $('bn-chats')?.classList.add('active');$('bn-profile')?.classList.remove('active');
 }
 
@@ -879,6 +879,7 @@ function _spGeneral(){
     _spSec('Тема оформления')+`<div class="sp-card sp-pad"><div class="tp-grid-wrap" id="profThemeGrid"></div></div>`
     +_spCard(_spRow({ico:'brush',color:'purple',title:'Кастомизация профиля',sub:'Фон, градиент и узор',onclick:'_spCustomize()'}))
     +(typeof _glassPicks==='function'?_spSec('Стекло')+_spCard(_glassPicks(),'sp-pad'):'')
+    +(window._winterOptions?_spSec('Новогодний снег')+_spCard(_winterOptions()):'')
     +_spSec('Обои чатов'+(myPremium?'':' <span class="sp-lock">Premium</span>'))+_spCard(wp,'sp-pad'));
   buildThemeGrids();
 }

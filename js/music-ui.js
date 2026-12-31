@@ -132,7 +132,7 @@ document.addEventListener('keydown', function(e){
 });
 
 // ── страница «Медиатека» с нижней навигацией ──
-_spMusic=function(){
+function _spMusic(){
   const page=_spPush('Музыка',`<div class="mx" id="mxRoot"><div class="mx-body" id="mxBody"></div>
     <nav class="mx-nav">${[['home','Главная'],['search','Поиск'],['lib','Медиатека']].map(([k,t])=>`<button data-t="${k}" onclick="_mxTab('${k}')">${_MX_ICO[k]}<span>${t}</span></button>`).join('')}</nav></div>`,
     {right:_mxPushHdrBtns(`<button class="sp-tb-btn" onclick="_mmPlNew()" title="Создать плейлист">${_MM_ICO.plus}</button>`)});
@@ -146,7 +146,7 @@ _spMusic=function(){
   return page;
 };
 function _mxTab(t){
-  _mxS.tab=t;
+  _mxS.tab=t;window._dockSync?.();
   document.querySelectorAll('.mx-nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   const hd=$('mxRoot')?.closest('.sp-page')?.querySelector('.sp-tb-title');
   if(hd)hd.textContent=t==='home'?'Главная':t==='search'?'Поиск':'Медиатека';
@@ -332,7 +332,7 @@ function _mxHeroColor(url,sel){
     const el=document.querySelector(sel);if(el)el.style.setProperty('--hc',`hsl(${m[1]} ${Math.min(60,+m[2])}% 30%)`);});
 }
 // плейлист — новая страница (та же функция, её зовёт остальной код)
-_mmPlPagePaint=function(id){
+function _mmPlPagePaint(id){
   const box=$('mmPlPage');if(!box||box.dataset.pl!==id)return;
   const p=_mmPlById(id);if(!p){box.innerHTML='<div class="px-empty">Плейлист удалён</div>';return;}
   const l=_mmPlItems(p),last=l[l.length-1];
@@ -1004,7 +1004,7 @@ function _mxSrcName(){
   if(s.startsWith('album:'))return 'Альбом «'+s.slice(6)+'»';
   return 'Моя музыка';
 }
-_fpOpen=function(){
+function _fpOpen(){
   if($('mmFp')||!_islTr)return;
   const w=document.createElement('div');w.id='mmFp';w.className='mm-fp mx-fp';
   w.innerHTML=`<div class="fp-bg" id="fpBg"></div>

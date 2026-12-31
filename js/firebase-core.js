@@ -10,31 +10,27 @@ function initPeer(){
   myId=myUsername;
   setMyLabel();
   updateProfileDisplay();
-  if(_fbReady()){
-    initFirebaseMode();
-  } else {
-    setNet(false,'Загрузка…');
-    // Polling — ждём Firebase каждые 100мс (надёжнее чем событие)
-    let attempts=0;
-    const poll=setInterval(()=>{
-      attempts++;
-      if(_fbReady()){
-        clearInterval(poll);
-        if(!_fbMode)initFirebaseMode();
-      }else if(attempts>80){ // 8 секунд
-        clearInterval(poll);
-        setNet(false,'Нет интернета');
-      }
-    },100);
-  }
+  initFirebaseMode();
 }
 
 function _fbReady(){return !!window._firebaseReady;}
-
+let _fbWaiting=false;
 function initFirebaseMode(){
+  if(!myUsername)return;
+  // Журнал и выдача ключей работают и без загрузки SDK групп.
+  if(typeof _hubStart==='function')_hubStart();
   if(_fbMode)return;
   if(!_fbReady()){
-    let p=setInterval(()=>{if(_fbReady()){clearInterval(p);initFirebaseMode();}},100);
+    if(_fbWaiting)return;
+    _fbWaiting=true;
+    setNet(false,'Подключение…');
+    window.addEventListener('firebaseReady',()=>{
+      _fbWaiting=false;
+      if(myUsername&&!_fbMode)initFirebaseMode();
+    },{once:true});
+    setTimeout(()=>{
+      if(myUsername&&!_fbMode&&(typeof _hubUp==='undefined'||!_hubUp))setNet(false,'Нет соединения');
+    },8000);
     return;
   }
   _fbMode=true;

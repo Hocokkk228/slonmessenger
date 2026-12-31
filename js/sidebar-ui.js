@@ -67,7 +67,7 @@ function rebuildSidebar(){
 function openChat(id){
   if(currentView==='profile')closeProfilePage();
   activeChat=id;currentView='chat';
-  document.querySelectorAll('.sb-item').forEach(el=>el.classList.remove('active'));
+  document.querySelectorAll('.sb-item.active').forEach(el=>el.classList.remove('active'));
   $('si-'+id)?.classList.add('active');
   const bw=$('badge-'+id);if(bw)bw.innerHTML='';
   showChatElements(true);
@@ -78,8 +78,6 @@ function openChat(id){
     updateChatHeader();
     _updateWindowTitle();
     _gcRenderBar(); // плашка «Идёт групповой звонок» (group-calls.js)
-    // В личных чатах аватарки и имена у сообщений не нужны (как в Telegram)
-    $('msgs').classList.toggle('is-group',id.startsWith('g_')||id==='ai');
     _syncInpState();
     updateReconBanner();
     _applyChatWallpaper();
@@ -87,9 +85,9 @@ function openChat(id){
   }catch(e){
     console.error('[openChat] ошибка при открытии чата:',e);
   }finally{
-    if(window.innerWidth<=640)closeSidebar();
+    if(_compactUI)closeSidebar();
     $('bn-chats')?.classList.add('active');$('bn-profile')?.classList.remove('active');
-    setTimeout(()=>$('msgInp')?.focus(),100);
+    if(!_compactUI)setTimeout(()=>{if(activeChat===id)$('msgInp')?.focus({preventScroll:true});},100);
   }
 }
 
@@ -202,7 +200,7 @@ function updateChatHeader(){
     $('chSearchBtn').style.display='flex';
     $('chCallBtn').style.display='flex';
     _buildChatDropdown(id,'peer');
-    if(window.innerWidth<=640)mob.style.display='flex';else mob.style.display='none';
+    if(_compactUI)mob.style.display='flex';else mob.style.display='none';
   }
 }
 
@@ -223,7 +221,7 @@ function _buildChatDropdown(id, type){
   let html='';
   if(type==='peer'){
     html+=icon(profileSvg,'Профиль',`showPeerProfile('${id}');closeChatDropdown()`);
-    html+=icon(editSvg,'Изменить',`toast('Скоро');closeChatDropdown()`);
+    html+=icon(_ico('lock'),'Шифрование','closeChatDropdown();_showKeyInfo()');
     html+=icon(vcallSvg,'Видеозвонок',`startCallWithPerm('${id}',true);closeChatDropdown()`);
     html+=icon(muteSvg,isMuted?'Включить звук':'Отключить звук',`ctxTargetId='${id}';ctxMuteToggle();closeChatDropdown()`);
     html+=icon(pinSvg,isPinned?'Открепить':'Закрепить',`ctxTargetId='${id}';ctxPinToggle();closeChatDropdown()`);
@@ -257,27 +255,84 @@ function toggleChatDropdown(e){
     [...dd.querySelectorAll('.ch-dropdown-item')].forEach((el,i)=>{
       el.style.animationDelay=(i*0.025)+'s';
     });
-    setTimeout(()=>document.addEventListener('click',closeChatDropdown,{once:true}),10);
+    document.addEventListener('click',closeChatDropdown,{once:true});
+    document.addEventListener('keydown',_chatMenuEsc);
+  }else{
+    closeChatDropdown();
   }
 }
 
+function _chatMenuEsc(e){
+  if(e.key==='Escape'){closeChatDropdown();$('chMoreBtn')?.focus();}
+}
 function closeChatDropdown(){
+  document.removeEventListener('click',closeChatDropdown);
+  document.removeEventListener('keydown',_chatMenuEsc);
   $('chDropdown')?.classList.remove('show');
+}
+
+// Показываем только общий код сверки. Повторный запрос не сбрасывает
+// доверенные устройства и не подменяет локальные ключи.
+function _showKeyInfo(){
+  const peer=activeChat,user=myUsername;
+  if(!peer||peer==='ai'||peer==='saved'||peer.startsWith('g_')||_isChannelId(peer))return;
+  _pxSheet(`<section class="key-info" id="keyInfo">
+    <div class="key-emblem">${_ico('lock')}</div>
+    <h2>Шифрование</h2><div class="key-peer">@${esc(peer)}</div>
+    <div role="status" aria-live="polite">
+      <strong id="keyState"></strong>
+      <div id="keyCode" hidden></div>
+      <p id="keyHint"></p>
+    </div>
+    <button class="key-retry" type="button" id="keyRetry">Повторить обмен</button>
+  </section>`);
+  const root=$('keyInfo'),state=$('keyState'),code=$('keyCode'),hint=$('keyHint'),btn=$('keyRetry');
+  const current=()=>root.isConnected&&user===myUsername&&peer===activeChat;
+  function show(title,description,value){
+    if(!current())return;
+    state.textContent=title;hint.textContent=description;
+    code.hidden=!value;code.textContent=value||'';
+    btn.disabled=false;btn.textContent=value?'Проверить ещё раз':'Повторить обмен';
+  }
+  async function check(retry){
+    if(btn.disabled||!current())return;
+    btn.disabled=true;btn.textContent='Проверяем…';state.textContent='Запрашиваем устройства…';
+    code.hidden=true;hint.textContent='';
+    if(!_apiToken())return show('Нет активного подключения','Для обмена ключами нужна активная сессия SLON.');
+    if(retry&&!_hubUp)_hubResume(true);
+    if(!_hubUp)return show('Ждём подключения','Сообщения останутся в очереди до восстановления связи.');
+    try{
+      if(!_e2eOn||_e2eUser!==user){
+        if(!await _e2eInit())return show('Обмен приостановлен','Проверь сеть и свободное место на устройстве.');
+      }else if(retry)await _e2eQ(_e2eVerifyReg);
+      if(!current())return;
+      const value=await _e2eSafetyCode(peer);
+      if(!current())return;
+      if(_e2eKeyAlert[peer]||_e2eKeyAlert[user])return show('Ключ устройства изменился','Сверь устройства с собеседником по другому каналу. Изменённый ключ не принят автоматически.');
+      if(!value)return show('Ждём ключи собеседника','Попроси собеседника открыть обновлённый SLON. Сообщения отправятся после обмена.');
+      if(retry)_e2eNotifyReady();
+      show('Код для сверки','Сравни эти цифры с собеседником при встрече или по другому каналу. После добавления устройства код может измениться.',value);
+    }catch(e){show('Не удалось получить ключи','Проверь соединение и повтори обмен.');}
+  }
+  btn.onclick=()=>check(true);
+  check(false);
 }
 
 function updateReconBanner(){
   const id=activeChat;
-  if(id==='ai'||id==='saved'||id===SLON_CHANNEL_ID||id.startsWith('g_')||_fbMode||conns[id]?.open||currentView==='profile'){
+  const hub=typeof _hubStarted!=='undefined'&&_hubStarted===myUsername&&myUsername&&_apiToken();
+  const ok=hub?_hubUp||(!_hubRetry&&!_hubBlocked):_fbMode||conns[id]?.open;
+  if(!id||id==='ai'||id==='saved'||id===SLON_CHANNEL_ID||id.startsWith('g_')||_isChannelId(id)||ok||currentView==='profile'){
     $('reconBanner').classList.remove('show');return;
   }
-  $('reconWho').textContent='@'+(peerNames[id]||id);
+  $('reconWho').textContent=hub?'Нет связи с сервером':'Нет соединения';
   $('reconBanner').classList.add('show');
 }
 
 function reconnectCurrent(){
   if(activeChat!=='ai'&&activeChat!=='saved'&&!activeChat.startsWith('g_')){
     $('reconBanner').classList.remove('show');
-    silentConnect(activeChat);
+    if(_apiToken())_hubConnect();else silentConnect(activeChat);
   }
 }
 
@@ -347,7 +402,7 @@ function updateSbAvatar(pid){
 }
 
 function updatePreview(id,txt,ts){
-  const el=$('sbp-'+id);if(el)el.textContent=txt;
+  const el=$('sbp-'+id);if(el&&el.textContent!==txt)el.textContent=txt;
   // Update time
   if(ts){
     const te=$('sbt-'+id);
@@ -364,7 +419,7 @@ function updatePreview(id,txt,ts){
   if(item&&id!=='ai'&&!pinnedChats[id]&&item.parentNode===$('sbList')){
     const list=$('sbList');
     let anchor=$('si-ai');
-    for(const el of list.children){if(el.id&&pinnedChats[el.id.slice(3)])anchor=el;}
+    if(Object.keys(pinnedChats).length)for(const el of list.children){if(el.id&&pinnedChats[el.id.slice(3)])anchor=el;}
     const next=anchor?anchor.nextSibling:list.firstChild;
     if(next!==item)list.insertBefore(item,next);
   }
@@ -379,30 +434,11 @@ function addUnread(id){
 
 function filterSb(q){
   q=q.trim().toLowerCase();
-  const items=[...document.querySelectorAll('#sbList .sb-item')];
-  let visIdx=0,localMatches=0;
-  items.forEach(el=>{
-    const nm=el.querySelector('.sb-name')?.textContent.toLowerCase()||'';
-    const match=!q||nm.includes(q);
-    if(match){
-      if(q)localMatches++;
-      // Показываем с мягким stagger-появлением
-      if(el.classList.contains('sb-hidden')){
-        el.classList.remove('sb-hidden');
-        el.style.animation='none';
-        void el.offsetWidth; // reflow чтобы анимация перезапустилась
-        el.style.animation='sbFilterIn .28s cubic-bezier(.32,.72,0,1) both';
-        el.style.animationDelay=(visIdx*0.02)+'s';
-      }
-      visIdx++;
-    }else{
-      if(!el.classList.contains('sb-hidden')){
-        el.style.animation='sbFilterOut .16s ease both';
-        el.classList.add('sb-hidden');
-        setTimeout(()=>{if(el.classList.contains('sb-hidden'))el.style.display='none';},150);
-      }
-    }
-    if(match)el.style.display='';
+  let localMatches=0;
+  $('sbList').querySelectorAll('.sb-item').forEach(el=>{
+    const match=!q||(el.querySelector('.sb-name')?.textContent||'').toLowerCase().includes(q);
+    if(match)localMatches++;
+    el.classList.toggle('sb-hidden',!match);
   });
 
   // ── Глобальный поиск: показываем только если нет локальных совпадений ──
@@ -506,11 +542,11 @@ function toggleSidebar(){$('sidebar').classList.toggle('open');$('sbOverlay').cl
 
 function closeSidebar(){$('sidebar').classList.remove('open');$('sbOverlay').classList.remove('show');setTimeout(()=>{if(typeof _sendRead==='function')_sendRead(activeChat);},300);}
 
-function backToList(){if(window.innerWidth<=640)toggleSidebar();}
+function backToList(){if(_compactUI)toggleSidebar();}
 
 // Телефон: как в Telegram — при запуске открыт СПИСОК чатов, а не какой-то чат
 function _mobileShowList(){
-  if(window.innerWidth>640)return;
+  if(!_compactUI)return;
   if(!$('sidebar').classList.contains('open'))toggleSidebar();
   document.querySelectorAll('.sb-item.active').forEach(el=>el.classList.remove('active'));
 }
@@ -597,10 +633,10 @@ function _showContactsList(){
   if(!contacts.length){
     body.innerHTML=`<div class="sb-global-empty">Пока нет контактов — найди кого-то через поиск</div>`;
   }else{
-    body.innerHTML=contacts.map((pid,i)=>{
+    body.innerHTML=contacts.map(pid=>{
       const av=peerAvatars[pid];
       const badge=peerElephantBadges[pid]?_badge('slon'):'';
-      return `<div class="wiz-member-row" style="animation:sbFadeIn .22s ease both;animation-delay:${i*0.02}s" onclick="closeContactsPanel();openChat('${pid}')">
+      return `<div class="wiz-member-row" onclick="closeContactsPanel();openChat('${pid}')">
         <div class="wiz-member-av">${av?`<img src="${av}">`:_avHtml(pid,peerNames[pid]||pid)}</div>
         <div class="wiz-member-info"><div class="wiz-member-name">${esc(peerNames[pid]||('@'+pid))}${badge}</div></div>
       </div>`;
@@ -614,7 +650,7 @@ function closeContactsPanel(){
 }
 
 function setupMobile(){
-  const isMob=window.innerWidth<=640;
+  const isMob=_compactUI;
   const mb=$('menuBtn');if(mb)mb.style.display=isMob?'flex':'none';
   // Если на мобилке и нет активного чата или открыт список — держим список открытым
   if(isMob&&$('sidebar')&&currentView!=='chat'){

@@ -236,7 +236,7 @@ function _offerUpdate(info){
 // ── Скачать приложение для Android (кнопка в настройках и на экране входа) ──
 const APK_URL='https://github.com/Hocokkk228/slonmessenger/releases/latest/download/SLON.apk';
 // SLON для Windows — установщик из релиза на GitHub
-const EXE_URL='https://github.com/Hocokkk228/slonmessenger/releases/download/desktop-v1.0.0/SLON-Setup.exe';
+const EXE_URL='https://github.com/Hocokkk228/slonmessenger/releases/download/desktop-v1.0.1/SLON-Setup.exe';
 function downloadWindowsApp(){location.href=EXE_URL;toast('Скачивается SLON-Setup.exe — запусти его, чтобы установить',6000);}
 function downloadAndroidApp(){
   if(typeof IS_NATIVE!=='undefined'&&IS_NATIVE&&_storeInfo){toast(_storeInfo==='rustore'?'Обновления SLON приходят через RuStore':'Обновления SLON приходят через магазин приложений');return;}
@@ -290,14 +290,28 @@ if(IS_NATIVE&&window.caches){
       if(!navigator.onLine)return;
       const SITE=document.baseURI.replace(/[^/]*$/,'');
       if(!/^https:\/\/[^/]+\.github\.io\//.test(SITE))return;          // работаем с сайта, а не со своей копии
-      const html=await (await fetch(SITE+'index.html',{cache:'no-cache'})).text();
+      const start=await fetch(SITE+'index.html',{cache:'no-cache'});
+      if(!start.ok)return;
+      const html=await start.text();
       if(!html.includes('js/core.js'))return;
       const urls=[...html.matchAll(/<(?:script[^>]+src|link[^>]+href)="([^"]+)"/g)].map(m=>m[1]).filter(u=>!/^(data:|blob:|https?:)/.test(u));
       const c=await caches.open('slon-shell');
-      for(const u of [...new Set([...urls,'img/gifts/plush.webp'])]){
-        const abs=new URL(u,SITE).href;
-        try{const r=await fetch(abs,{cache:'no-cache'});if(r.ok)await c.put(abs,r);else if(/\.js$/.test(u))return;}catch(e){if(/\.js$/.test(u))return;}
+      // Не заставляем сеть повторно скачивать уже загруженные при входе
+      // файлы. Сохраняем новую точку входа только вместе с её JS и CSS.
+      const list=[...new Set([...urls,'img/gifts/plush.webp'])];
+      let failed=false;
+      async function worker(){
+        while(!failed&&list.length){
+          const u=list.shift(),abs=new URL(u,SITE).href;
+          try{
+            const r=await fetch(abs,{cache:'default'});
+            if(!r.ok)throw Error('offline');
+            await c.put(abs,r);
+          }catch(e){if(/\.(?:js|css)(?:[?#]|$)/.test(u))failed=true;}
+        }
       }
+      await Promise.all([worker(),worker(),worker()]);
+      if(failed)return;
       await c.put(SITE+'index.html',new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8'}}));   // последним — копия целая
     }catch(e){}
   },20000);

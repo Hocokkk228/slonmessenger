@@ -33,7 +33,7 @@
         var map={};
         return Promise.all(urls.map(function(u){return c.match(new URL(u,SITE).href).then(function(r){return r?r.blob().then(function(b){map[u]=URL.createObjectURL(b);}):null;});}))
           .then(function(){
-            if(urls.some(function(u){return !map[u]&&/\.js$/.test(u);}))throw new Error('shell incomplete');
+            if(urls.some(function(u){return !map[u]&&/\.(?:js|css)(?:[?#]|$)/.test(u);}))throw new Error('shell incomplete');
             show(h.replace(re,function(a,p,u,s){return map[u]?p+map[u]+s:a;}),SITE);
           });
       });

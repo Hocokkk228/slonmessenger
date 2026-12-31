@@ -418,8 +418,8 @@ closeMsgMenu=function(){
   if(!$('rxBox')?.classList.contains('full'))_rxClose();
   return r;
 };
-const _rxAppend0=appendMsg;
-appendMsg=function(msg,container){
+const _rxAppend0=_appendBubble;
+_appendBubble=function(msg,container){
   const r=_rxAppend0.apply(this,arguments);
   try{if(msg&&msg.rx)_rxRender(msg,container||$('msgs'));}catch(e){}
   return r;

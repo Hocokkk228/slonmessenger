@@ -85,6 +85,7 @@
   }
   _e2eOnVault=async function(items){
     const u=myUsername,result=await rawVault.apply(this,arguments);
+    if(result===false)return false;
     if(u&&u===myUsername){const p=read(u,'incoming',[]);if(Array.isArray(p)){for(const it of items||[])if(typeof it.key==='string'&&it.key.startsWith(PREFIX)&&!p.includes(it.key))p.push(it.key);write(u,'incoming',p);receive().catch(()=>{});}}
     return result;
   };
@@ -112,7 +113,11 @@
         await _idb.put(_e2eK('v:'+key),blob);await accept(u,key);
       }else if(_hubSend({t:'vault_put',key,blob})){
         // На резерве сервер не присылает подтверждение отправителю: запрашиваем записи обратно.
-        setTimeout(()=>{if(myUsername!==u||!_hubUp)return;const cursor=+(localStorage.getItem(_e2eK('vsince'))||0);_hubSend({t:'vault_sync',since:Math.max(0,cursor-1)});},2000);
+        setTimeout(()=>{
+          if(myUsername!==u||!_hubUp)return;
+          const cursor=+(localStorage.getItem(_hubVaultKey())||0);
+          _hubSend({t:'vault_sync',since:Math.max(0,cursor-1)});
+        },2000);
       }
     }catch(e){console.warn('[lyrics sync] send:',e);}
     finally{running=false;}

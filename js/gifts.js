@@ -176,7 +176,7 @@ async function _giftSend(pid,id){
 function _giftClose(){const w=$('giftSheet');if(!w)return;w.classList.remove('show');setTimeout(()=>w.remove(),250);}
 
 // ── Сообщение-подарок в чате ──
-{const f=appendMsg;appendMsg=function(msg,container){
+{const f=_appendBubble;_appendBubble=function(msg,container){
   if(!msg||!msg.gift)return f.apply(this,arguments);
   const c=container||$('msgs');if(!c)return;
   const isOut=msg.sender==='me';

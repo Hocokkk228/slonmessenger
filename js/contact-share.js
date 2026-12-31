@@ -20,7 +20,7 @@
     clearTimeout(closeTimer);closeTimer=0;
     $('sidebar')?.classList.remove('contact-share-closing');
     contact=pid;selected=new Set();closePeerProfile();
-    if(innerWidth<=640&&!$('sidebar').classList.contains('open'))toggleSidebar();
+    if(_compactUI&&!$('sidebar').classList.contains('open'))toggleSidebar();
     let panel=$('contactSharePanel');
     if(!panel){panel=document.createElement('section');panel.id='contactSharePanel';panel.className='contact-share';$('sidebar').appendChild(panel);}
     panel.classList.remove('closing');
@@ -67,16 +67,11 @@
       (chatHist[id]=chatHist[id]||[]).push(msg);
       if(activeChat===id){appendMsg(msg);scrollDown();}
       updatePreview(id,'Вы: Контакт '+name,ts);
-      if(id!=='saved'){
-        const c=conns[id];
-        if((_fbMode||c?.open)&&!(typeof _e2eOn!=='undefined'&&_e2eOn&&typeof _hubUp!=='undefined'&&_hubUp)&&!(typeof _e2eMust==='function'&&_e2eMust(id)))
-          sendData(c||id,{type:'msg',id:mid,text,ts,nick:myNick||('@'+myUsername),avatar:myAvatar||null});
-      }
       if(typeof _mlPost==='function')_mlPost(id,{id:mid,k:'text',text,ts});
     }
     saveAll();closeShare();toast('Контакт отправлен');
   }
-  const oldAppend=appendMsg;
+  const oldAppend=_appendBubble;
   function paintContactAvatar(card,user){
     const holder=card.querySelector('.contact-card-avatar');if(!holder)return;
     const src=user===myUsername?myAvatar:peerAvatars[user];
@@ -89,11 +84,11 @@
     const oldApply=_applyFetchedProfile;
     _applyFetchedProfile=function(pid){const result=oldApply.apply(this,arguments);document.querySelectorAll('.contact-card[data-contact-user]').forEach(card=>{if(card.dataset.contactUser===pid)paintContactAvatar(card,pid);});return result;};
   }
-  appendMsg=function(msg,container){
+  _appendBubble=function(msg,container){
     const result=oldAppend.apply(this,arguments);
     const match=typeof msg.text==='string'&&msg.text.match(/^Контакт: ([^\n]{1,100})\n@([\w.\-]{1,64})\n⁣SLON_CONTACT$/);
     if(!match)return result;
-    const root=container||$('msgs'),wrap=Array.from(root.querySelectorAll('.msg[data-msg-id]')).find(el=>el.dataset.msgId===String(msg.id));
+    const wrap=(container||$('msgs')).lastElementChild;
     const bub=wrap?.querySelector('.msg-bub');if(!bub)return result;
     const card=document.createElement('button');card.className='contact-card';card.dataset.contactUser=match[2];
     const avatar=document.createElement('span');avatar.className='contact-card-avatar';card.appendChild(avatar);paintContactAvatar(card,match[2]);
@@ -118,12 +113,15 @@
   box.addEventListener('pointermove',e=>{
     const g=gesture;if(!g||g.id!==e.pointerId)return;
     const dx=e.clientX-g.x,dy=e.clientY-g.y;
+    // На телефоне свайп вправо возвращает к списку. Ответ — движением влево.
+    if(!g.drag&&dx>10&&_compactUI&&e.pointerType!=='mouse'){gesture=null;return;}
     if(!g.drag&&Math.abs(dy)>10&&Math.abs(dy)>Math.abs(dx)){gesture=null;return;}
     if(!g.drag&&Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)*1.4){g.drag=true;g.body.classList.add('swipe-reply-moving');try{box.setPointerCapture(e.pointerId);}catch(_){} }
     if(g.drag){g.dx=dx;g.body.style.transform='translateX('+Math.max(-76,Math.min(76,dx))+'px)';}
   });
   function end(e,cancelled){
     const g=gesture;if(!g||g.id!==e.pointerId)return;gesture=null;
+    if(!g.drag)return;
     g.body.classList.remove('swipe-reply-moving');g.body.classList.add('swipe-reply-reset');g.body.style.transform='';
     setTimeout(()=>g.body.classList.remove('swipe-reply-reset'),220);
     if(!cancelled&&g.drag&&Math.abs(g.dx)>=55&&g.chat===activeChat){

@@ -42,7 +42,7 @@ function _famBub(msg,container){
     <span>${inc?esc(_famName(from))+' приглашает тебя: музыка и плейлисты друг друга, слушать вместе':'Ты пригласил(а) в семью: музыка и плейлисты друг друга'}</span></div></div>
     ${inc?(done?'<div class="fam-st">✓ Ты в семье</div>':`<button class="fam-ok" onclick="_famAccept('${esc(from)}',this)">Принять</button>`):''}`;
 }
-{const f=appendMsg;appendMsg=function(msg,container){const r=f.apply(this,arguments);try{_famBub(msg,container);}catch(e){}return r;};}
+{const f=_appendBubble;_appendBubble=function(msg,container){const r=f.apply(this,arguments);try{_famBub(msg,container);}catch(e){}return r;};}
 async function _famAccept(from,btn){
   if(btn){btn.disabled=true;btn.textContent='…';}
   try{

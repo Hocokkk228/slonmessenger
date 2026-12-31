@@ -8,7 +8,7 @@ const copy = rel => {
   if (fs.statSync(src).isDirectory()) { fs.mkdirSync(dst, { recursive: true }); for (const f of fs.readdirSync(src)) copy(path.join(rel, f)); }
   else fs.copyFileSync(src, dst);
 };
-for (const f of ['index.html', 'style.css', 'manifest.json', 'version.json', 'js', 'icons']) copy(f);
+for (const f of ['index.html', 'style.css', 'manifest.json', 'version.json', 'js', 'icons', 'img', 'privacy.html', 'terms.html']) copy(f);
 fs.mkdirSync(path.join(app, 'build'), { recursive: true });
 fs.copyFileSync(path.join(root, 'icons', 'icon-512.png'), path.join(app, 'build', 'icon.png'));
 console.log('offline копия и иконка готовы');

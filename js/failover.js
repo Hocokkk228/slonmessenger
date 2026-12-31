@@ -1,55 +1,107 @@
-// ════════ Резервный сервер ════════
-// Яндекс не отвечает (бывает: отключения питания в зонах ru-central1) — сами переходим на Cloudflare,
-// а когда Яндекс вернётся — обратно. Ручной выбор (localStorage sl_srv) отключает автомат.
-// В резерве: сообщения, звонки, шифрование работают; стена, облако музыки, «слушает» — нет (их там нет).
-// Сессии и аккаунты, появившиеся после переезда (26.09), Cloudflare не знает — тогда один раз просим пароль
-// (без выхода из аккаунта: выход стёр бы ключи шифрования этого устройства).
+// Автоматическая смена сервера. Выбор в настройках имеет приоритет.
+// Проверяем именно JSON сервиса. Страница ошибки шлюза тоже может вернуть HTTP 200.
 (function(){
-  let manual=false;
-  try{const o=JSON.parse(localStorage.getItem('sl_srv')||'null');manual=o==='yc'||o==='cf';}catch(e){}
-  if(manual)return;
-  // жив ли адрес: любой HTTP-ответ = жив; обрыв/тайм-аут = нет
-  async function alive(url,ms){
-    const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
-    try{await fetch(url,{mode:'no-cors',cache:'no-store',signal:c.signal});return true;}
-    catch(e){return false;}
+  function manual(){
+    try{
+      const v=JSON.parse(localStorage.getItem('sl_srv')||'null');
+      return v==='yc'||v==='cf'||!!window.SLON_SRV&&window.SLON_SRV!=='yc';
+    }catch(e){return false;}
+  }
+  if(manual()||(!SRV_FO&&SRV_KIND!=='yc'))return;
+  async function alive(url,service){
+    const c=new AbortController(),t=setTimeout(()=>c.abort(),8000);
+    try{
+      const r=await fetch(url,{credentials:'omit',cache:'no-store',signal:c.signal,redirect:'error'});
+      if(!r.ok)return false;
+      const d=await r.json();return d?.ok===true&&d.service===service;
+    }catch(e){return false;}
     finally{clearTimeout(t);}
   }
-  const CF=SLON_CF+'/ping';
-  // Яндекс жив, только если отвечают И функция (HTTP), И шлюз (через него сокет — сообщения):
-  // бывает, что функция поднялась, а шлюз ещё лежит
-  const ycAlive=async ms=>{const [f,g]=await Promise.all([alive(SLON_YC.api+'?p=/ping',ms),alive(SLON_YC.gw+'/ping',ms)]);return f&&g;};
-  const busy=()=>!!(typeof activeCall!=='undefined'&&activeCall)||!!(typeof _gc!=='undefined'&&_gc);
-
-  if(!SRV_FO){
-    // Яндекс: два провала подряд (и Cloudflare жив) → на резерв
-    let fails=0,going=false;
-    async function chk(){
-      if(going)return;
-      if(await ycAlive(10000)){fails=0;return;}
-      if(++fails<2){setTimeout(chk,4000);return;}
-      if(!await alive(CF,8000))return;
-      going=true;
-      try{localStorage.setItem('sl_srv_fo',String(Date.now()));}catch(e){return;}
-      if(typeof toast==='function')toast('Сервер недоступен — переключаемся на резервный…',3000);
-      setTimeout(()=>location.reload(),1500);
-    }
-    setTimeout(chk,3000);
-    setInterval(()=>{if(!(typeof _hubUp!=='undefined'&&_hubUp))chk();},45000);
-    return;
+  async function ycAlive(){
+    const checks=await Promise.all([alive(SLON_YC.api+'?p=%2Fapi','slon-yc'),alive(SLON_YC.gw+'/api','slon-yc')]);
+    return checks.every(Boolean);
   }
-
-  // ── Мы на резерве ──
-  let back=false;
-  setInterval(async()=>{
-    if(back||!await ycAlive(10000))return;
-    back=true;
-    try{localStorage.removeItem('sl_srv_fo');}catch(e){}
-    if(typeof toast==='function')toast('Основной сервер снова работает — возвращаемся',4000);
-    // не рвём звонок: перезагрузка — когда он закончится
-    const go=()=>{if(busy())return setTimeout(go,5000);location.reload();};
-    setTimeout(go,2500);
-  },60000);
+  // Перед возвратом проверяем и канал доставки. Фоновое соединение не
+  // меняет «онлайн» и не забирает очередь. Запрос от будущей даты не читает историю.
+  function journalReady(user){
+    if(!user)return Promise.resolve(true);
+    const session=_apiToken(user,false);if(!session)return Promise.resolve(false);
+    return new Promise(resolve=>{
+      let ws,done=false;
+      const timer=setTimeout(()=>finish(false),12000);
+      function finish(ok){
+        if(done)return;
+        done=true;clearTimeout(timer);
+        if(ws){
+          ws.onclose=ws.onerror=ws.onopen=ws.onmessage=null;
+          try{ws.close();}catch(e){}
+        }
+        resolve(ok&&user===myUsername);
+      }
+      try{
+        const base=SLON_YC.gw.replace(/^http/,'ws')+'/ws';
+        ws=new WebSocket(_hubUrl(base,session,true));
+        ws.onopen=()=>{try{ws.send(JSON.stringify({t:'ml_sync',since:Number.MAX_SAFE_INTEGER}));}catch(e){finish(false);}};
+        ws.onmessage=e=>{
+          let msg;try{msg=JSON.parse(e.data);}catch(err){return;}
+          if(msg.t==='reauth')finish(false);
+          if(msg.t==='ml_batch')finish(Array.isArray(msg.items)&&msg.full===false);
+        };
+        ws.onerror=ws.onclose=()=>finish(false);
+      }catch(e){finish(false);}
+    });
+  }
+  const busy=()=>!!(activeCall||_gc||_vr||_rec||_foAsking||document.getElementById('msgInp')?.value?.trim()||
+    document.querySelector('.photo-compose-overlay,.upload-progress:not([style*="display: none"]) svg'));
+  const skip=()=>manual()||document.hidden||navigator.onLine===false;
+  let checking=false,going=false,attempts=0,next=0;
+  function later(ms){
+    clearTimeout(next);next=setTimeout(check,ms);
+  }
+  function change(user){
+    going=true;
+    const valid=()=>!skip()&&!busy()&&user===myUsername&&(SRV_FO||!_hubUp&&!_hubBlocked);
+    if(valid()&&typeof toast==='function')toast(SRV_FO?'Основной сервер снова работает. Возвращаемся…':'Сервер недоступен. Переключаемся на резервный…',2400);
+    setTimeout(()=>{
+      going=false;
+      if(!valid()){attempts=0;later(12000);return;}
+      try{
+        if(SRV_FO)localStorage.removeItem('sl_srv_fo');
+        else localStorage.setItem('sl_srv_fo',String(Date.now()));
+      }catch(e){return;}
+      location.reload();
+    },1500);
+  }
+  async function check(){
+    if(checking||going)return;
+    const user=myUsername;
+    if(skip()||busy()){later(15000);return;}
+    if(!SRV_FO&&(_hubUp||_hubBlocked)){attempts=0;return;}
+    checking=true;
+    try{
+      const ok=await ycAlive();
+      if(skip()||busy()||user!==myUsername){attempts=0;later(15000);return;}
+      if(SRV_FO){
+        if(!ok){attempts=0;later(60000);return;}
+        if(++attempts<2){later(10000);return;}
+        attempts=0;
+        if(!await journalReady(user)){later(60000);return;}
+      }else{
+        // HTTP может отвечать, когда WebSocket не отдаёт даже пустой журнал.
+        const stuck=user&&_apiToken()&&_hubRetry>=2;
+        if(_hubUp||_hubBlocked||ok&&!stuck){attempts=0;return;}
+        if(++attempts<2){later(5000);return;}
+        attempts=0;
+        if(!await alive(SLON_CF+'/','slon-api')){later(30000);return;}
+      }
+      change(user);
+    }finally{checking=false;}
+  }
+  window._foCheck=()=>{if(!SRV_FO&&!checking&&!going)later(800);};
+  later(SRV_FO?60000:5000);
+  window.addEventListener('online',()=>later(4000));
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)later(4500);});
+  if(!SRV_FO)return;
 
   // плашка «резервный сервер»
   function badge(){
@@ -60,13 +112,13 @@
     document.body.appendChild(b);
   }
   // проверка сессии на резерве
-  async function check(){
-    if(typeof myUsername==='undefined'||!myUsername){setTimeout(check,1500);return;}
+  async function checkSession(){
+    if(typeof myUsername==='undefined'||!myUsername){setTimeout(checkSession,1500);return;}
     badge();
     if(!_apiToken()){_foNeedLogin();return;}
     try{await api('/auth/me');}catch(e){if(e.status===401)_foNeedLogin();}
   }
-  setTimeout(check,1500);
+  setTimeout(checkSession,1500);
 })();
 
 // Вход на резервный сервер тем же паролем (окно один раз; аккаунта там нет — создаётся с тем же паролем)

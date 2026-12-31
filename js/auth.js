@@ -368,12 +368,7 @@ function saveUsername(){
     return;
   }
 
-  // Firebase ещё не загрузился — polling
-  setNet(false,'Загрузка…');
-  let _fbPoll=setInterval(()=>{
-    if(_fbReady()){clearInterval(_fbPoll);if(myUsername&&!_fbMode)initFirebaseMode();}
-  },100);
-  setTimeout(()=>clearInterval(_fbPoll),10000);
+  initFirebaseMode();
 }
 
 function changeUsernameFromProfile(){

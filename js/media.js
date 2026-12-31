@@ -1,8 +1,47 @@
+// Картинки, превью и декодирование волны нужны лишь возле видимой области.
+// Адреса blob из памяти приложения принадлежат хранилищу. Здесь освобождаем
+// только те, которые сами создали для текущей страницы переписки.
+const _bubbleMedia=new Set();
+const _bubbleIO=window.IntersectionObserver?new IntersectionObserver(entries=>{
+  for(const entry of entries){
+    const el=entry.target;
+    if(!entry.isIntersecting||!el.isConnected)continue;
+    _bubbleIO.unobserve(el);
+    const start=el._bubbleStart;el._bubbleStart=null;start?.();
+  }
+},{rootMargin:'180px 0px'}):null;
+function _nearBubble(el,fn){
+  if(!_bubbleIO){queueMicrotask(fn);return;}
+  _bubbleMedia.add(el);el._bubbleStart=fn;_bubbleIO.observe(el);
+}
+function _ownBubbleUrl(el,src){
+  if(!src?.startsWith('blob:'))return src;
+  if(!el.isConnected){URL.revokeObjectURL(src);return null;}
+  _bubbleMedia.add(el);el._bubbleSrc=src;return src;
+}
+function _bubblePreview(el,id,resolve,suffix=''){
+  _nearBubble(el,async()=>{
+    let src=await resolve(id);
+    if(id?.startsWith('idb:'))src=_ownBubbleUrl(el,src);
+    if(src&&el.isConnected)el.src=src+suffix;
+  });
+}
+new MutationObserver(records=>{
+  if(!_bubbleMedia.size||!records.some(r=>r.removedNodes.length))return;
+  for(const el of _bubbleMedia){
+    if(el.isConnected)continue;
+    _bubbleMedia.delete(el);_bubbleIO?.unobserve(el);
+    el._bubbleStop?.();
+    if(el._bubbleSrc)URL.revokeObjectURL(el._bubbleSrc);
+    el._bubbleStart=el._bubbleSrc=null;
+  }
+}).observe($('msgs'),{childList:true,subtree:true});
+
 async function _saveMediaToIdb(msgId,kind,src){
   try{
     let blob;
     if(src.startsWith('blob:')){
-      const resp=await fetch(src);
+      const resp=await fetch(src);if(!resp.ok)return false;
       blob=await resp.blob();
     }else if(src.startsWith('data:')){
       const du=_duParts(src);
@@ -12,7 +51,7 @@ async function _saveMediaToIdb(msgId,kind,src){
       for(let i=0;i<bytes.length;i++)buf[i]=bytes.charCodeAt(i);
       blob=new Blob([buf],{type:mime});
     }else return;
-    await _idb.put(msgId+':'+kind,blob);
+    return await _idb.put(msgId+':'+kind,blob);
   }catch(e){console.warn('[IDB] save failed:',msgId,kind,e);}
 }
 
@@ -387,11 +426,9 @@ function sendVoiceMsg(dataUrl,dur,mimeType,wave){
   if(activeChat.startsWith('g_')){
     // Группа: загружаем один раз, публикуем в grp_msgs
     _sendGrpMedia(activeChat,mid,'voice',dataUrl,dur,mimeType);
-  }else if(typeof _mlSendMedia==='function'&&_mlOn()&&activeChat!=='ai'){
+  }else if(activeChat!=='ai'){
     // Журнал: дойдёт офлайн-собеседнику и появится на всех наших устройствах
     _mlSendMedia(activeChat,mid,'voice',dataUrl,{mime:mimeType,ts,dur,wave});
-  }else if(activeChat!=='ai'&&activeChat!=='saved'&&(_fbMode||conns[activeChat]?.open)){
-    sendMediaChunked(_fbMode?activeChat:conns[activeChat],'voice',mid,dataUrl,dur,mimeType);
   }
   saveAll();
 }
@@ -414,21 +451,13 @@ function sendSlonMsg(dataUrl,dur,mimeType,isBlobUrl=false){
         reader.readAsDataURL(blob);
       }).catch(e=>console.warn('slon fetch error:',e));
     }else{_sendGrpMedia(activeChat,mid,'slon',dataUrl,dur,mimeType);}
-  }else if(typeof _mlSendMedia==='function'&&_mlOn()&&activeChat!=='ai'){
+  }else if(activeChat!=='ai'){
     const chat=activeChat;
     const go=d=>_mlSendMedia(chat,mid,'slon',d,{mime:mimeType,ts,dur});
     if(isBlobUrl){
       fetch(dataUrl).then(r=>r.blob()).then(blob=>{const rd=new FileReader();rd.onload=e=>go(e.target.result);rd.readAsDataURL(blob);})
         .catch(e=>console.warn('slon fetch error:',e));
     }else go(dataUrl);
-  }else if(activeChat!=='ai'&&activeChat!=='saved'&&(_fbMode||conns[activeChat]?.open)){
-    if(isBlobUrl){
-      fetch(dataUrl).then(r=>r.blob()).then(blob=>{
-        const reader=new FileReader();
-        reader.onload=e=>sendMediaChunked(_fbMode?activeChat:conns[activeChat],'slon',mid,e.target.result,dur,mimeType);
-        reader.readAsDataURL(blob);
-      }).catch(e=>console.warn('slon fetch error:',e));
-    }else{sendMediaChunked(_fbMode?activeChat:conns[activeChat],'slon',mid,dataUrl,dur,mimeType);}
   }
   saveAll();
 }
@@ -456,45 +485,6 @@ async function _sendGrpMedia(gid, mid, kind, dataUrl, dur, mimeType){
     });
     toast(kind==='voice'?'Голосовое отправлено':'Слонкружок отправлен');
   }catch(e){toast('Ошибка отправки медиа: '+e.message);console.error('_sendGrpMedia:',e);}
-}
-
-async function sendMediaChunked(conn,kind,id,dataUrl,dur,mimeType){
-  const nick=myNick||('@'+myUsername);
-  const avatar=myAvatar||null;
-  const pid=typeof conn==='string'?conn:(conn?.peer||conn?.pid||null);
-  if(!pid)return;
-  const sendTs=Date.now();
-
-  if(_fbMode&&window._fbDb){
-    try{
-      const db=window._fbDb;
-      const totalChunks=Math.ceil(dataUrl.length/FB_MEDIA_CHUNK);
-      const base='media_transfer/'+pid+'/'+id;
-      // Пишем метаданные
-      await window._fbSet(window._fbRef(db,base+'/meta'),
-        {kind,dur,mime:mimeType,nick,avatar,total:totalChunks,from:myUsername,ts:sendTs});
-      // Пишем чанки последовательно
-      for(let i=0;i<totalChunks;i++){
-        await window._fbSet(
-          window._fbRef(db,base+'/chunks/'+i),
-          dataUrl.slice(i*FB_MEDIA_CHUNK,(i+1)*FB_MEDIA_CHUNK)
-        );
-      }
-      // Сигнал получателю через inbox
-      sendData(pid,{type:'media_rtdb',kind,id,dur,mime:mimeType,nick,avatar,total:totalChunks,ts:sendTs});
-      return;
-    }catch(e){
-      console.warn('RTDB media failed:',e);
-      toast('Ошибка отправки медиа: '+e.message);
-      return;
-    }
-  }
-  // P2P fallback
-  const chunks=[];
-  for(let i=0;i<dataUrl.length;i+=CHUNK)chunks.push(dataUrl.slice(i,i+CHUNK));
-  sendData(conn,{type:'media_start',kind,id,dur,mime:mimeType,chunks:chunks.length,nick,avatar,ts:sendTs});
-  chunks.forEach((d,i)=>sendData(conn,{type:'media_chunk',id,i,d}));
-  sendData(conn,{type:'media_end',id});
 }
 
 // ── Пузырь голосового (как в Telegram): кнопка play, волна, длительность
@@ -550,20 +540,27 @@ function renderVoiceBub(msg,isOut){
   drawWave(msg.voiceWave&&msg.voiceWave.length?msg.voiceWave:_vbFakeWave(msg.id,N));
   if(msg.voiceText){txtEl.textContent=msg.voiceText;div.classList.add('vb-tr-open');trBtn.innerHTML=VB_TR_UP;}
 
+  let audioSrc=null;
   async function _getAudioSrc(){
     const src=msg.voiceData;
     if(!src)return null;
-    if(src.startsWith('idb:')){const p=src.split(':');return await _loadMediaFromIdb(p[1],p[2]||'voice');}
-    return src;
+    if(!src.startsWith('idb:'))return src;
+    if(!audioSrc){
+      const p=src.split(':');
+      audioSrc=_loadMediaFromIdb(p[1],p[2]||'voice').then(url=>_ownBubbleUrl(div,url));
+    }
+    const result=await audioSrc;
+    if(!result)audioSrc=null;
+    return result;
   }
   // Нет настоящей волны или длительности — досчитываем из самого аудио
   if(!(msg.voiceWave&&msg.voiceWave.length)||!msg.voiceDur){
-    _getAudioSrc().then(src=>src&&_vbComputeWave(src,N)).then(r=>{
+    _nearBubble(div,()=>_getAudioSrc().then(src=>src&&div.isConnected&&_vbComputeWave(src,N)).then(r=>{
       if(!r)return;
       msg.voiceWave=r.wave;drawWave(r.wave);
       if(!msg.voiceDur&&isFinite(r.dur)){msg.voiceDur=Math.round(r.dur);durEl.textContent=_rcFmt(durOf()*1000);}
       _vbSaveSoon();
-    });
+    }));
   }
 
   let audio=null;
@@ -575,6 +572,7 @@ function renderVoiceBub(msg,isOut){
   async function ensureAudio(){
     if(audio)return audio;
     const src=await _getAudioSrc();
+    if(!div.isConnected)return null;
     if(!src){toast('Аудио недоступно');return null;}
     audio=new Audio(src);
     audio.onended=()=>{setPlaying(false);setProg(0);durEl.textContent=_rcFmt(durOf()*1000);};
@@ -761,10 +759,24 @@ const SC_DECO=`<svg class="sc-deco" viewBox="0 0 146 127" aria-hidden="true">
 const SC_PLAY='<svg viewBox="0 0 24 24"><path d="M8.5 5.6v12.8c0 .8.9 1.3 1.6.9l10-6.4a1 1 0 0 0 0-1.8l-10-6.4c-.7-.4-1.6.1-1.6.9z"/></svg>';
 function _scFmt(s){s=Math.max(0,Math.round(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');}
 let _scPlaying=null;   // кружок, который сейчас играет со звуком
-const _scIO=('IntersectionObserver' in window)?new IntersectionObserver(es=>es.forEach(e=>{
-  const v=e.target;if(v._scLoud)return;
-  if(e.isIntersecting){v.muted=true;v.play().catch(()=>{});}else v.pause();
-}),{threshold:.35}):null;
+function _scVisible(v){
+  if(v._scLoud)return;
+  if(!v._inView||!v.isConnected||document.hidden){v.pause();return;}
+  v._scLoad().then(src=>{
+    if(!src||!v._inView||!v.isConnected||document.hidden||v._scLoud)return;
+    v.muted=true;v.play().catch(()=>{});
+  });
+}
+const _scIO=('IntersectionObserver' in window)?new IntersectionObserver(es=>{
+  for(const e of es){
+    const v=e.target;
+    v._inView=e.isIntersecting&&e.intersectionRatio>=.35;
+    _scVisible(v);
+  }
+},{threshold:[0,.35]}):null;
+document.addEventListener('visibilitychange',()=>{
+  for(const v of _bubbleMedia)if(v._scLoad&&v._inView)_scVisible(v);
+});
 
 function renderSlonBub(msg,isOut){
   if(isOut===undefined)isOut=msg.sender==='me';
@@ -798,29 +810,30 @@ function renderSlonBub(msg,isOut){
       if(src.startsWith('idb:')){
         const p=src.split(':');
         // Медиа могло ещё дописываться в IDB (приём по сети) — ждём до ~6 с
-        for(let i=0;i<15&&!srcUrl;i++){
+        for(let i=0;i<15&&!srcUrl&&vid.isConnected;i++){
           srcUrl=await _loadMediaFromIdb(p[1],p[2]||'slon');
           if(!srcUrl)await new Promise(r=>setTimeout(r,400));
         }
       }else if(src.startsWith('blob:')){
-        srcUrl=src;_saveMediaToIdb(msg.id,'slon',src).catch(()=>{});
+        srcUrl=src;_storeAttachment(msg,'slon',src);
       }else if(src.startsWith('data:')){
-        const du=_duParts(src);
-        const mime=du.mime||'video/webm';
-        const bytes=atob(du.b64),buf=new Uint8Array(bytes.length);
-        for(let i=0;i<bytes.length;i++)buf[i]=bytes.charCodeAt(i);
-        const blob=new Blob([buf],{type:mime});
-        srcUrl=URL.createObjectURL(blob);
-        _idb.put(msg.id+':slon',blob).catch(()=>{});
+        srcUrl=src;_storeAttachment(msg,'slon',src);
       }else srcUrl=src;
     }catch(e){console.warn('renderSlonBub load error:',e);}
-    if(!srcUrl){wrap.classList.add('sc-missing');return null;}
+    if(src.startsWith('idb:'))srcUrl=_ownBubbleUrl(vid,srcUrl);
+    if(!srcUrl||!vid.isConnected){wrap.classList.add('sc-missing');return null;}
     vid.src=srcUrl;
-    // Беззвучный повтор, пока кружок на экране — как в Telegram
-    if(_scIO)_scIO.observe(vid);else{vid.play().catch(()=>{});}
     return srcUrl;
   }
-  const ready=_loadSrc();
+  let loading=null;
+  vid._scLoad=()=>loading||(loading=_loadSrc());
+  vid._bubbleStop=()=>{
+    _scIO?.unobserve(vid);
+    if(_scPlaying===stopLoud)_scPlaying=null;
+    vid._inView=false;vid.pause();vid.removeAttribute('src');vid.load();
+  };
+  _bubbleMedia.add(vid);
+  if(_scIO)_scIO.observe(vid);else queueMicrotask(()=>{vid._inView=true;_scVisible(vid);});
   vid.addEventListener('loadedmetadata',()=>{
     if(!msg.slonDur&&isFinite(vid.duration)){msg.slonDur=Math.round(vid.duration);durT.textContent=_scFmt(msg.slonDur);_vbSaveSoon();}
   });
@@ -830,7 +843,7 @@ function renderSlonBub(msg,isOut){
     vid.muted=true;vid.loop=true;ring.style.strokeDashoffset='1';
     durT.textContent=_scFmt(msg.slonDur||vid.duration||0);
     if(_scPlaying===stopLoud)_scPlaying=null;
-    vid.play().catch(()=>{});
+    _scVisible(vid);
   };
   vid.addEventListener('timeupdate',()=>{
     if(!vid._scLoud)return;
@@ -842,7 +855,7 @@ function renderSlonBub(msg,isOut){
 
   // Тап: запуск со звуком с начала; ещё тап — пауза/продолжить
   face.onclick=async()=>{
-    await ready;if(!srcUrl){toast('Видео недоступно');return;}
+    await vid._scLoad();if(!vid.isConnected)return;if(!srcUrl){toast('Видео недоступно');return;}
     if(!vid._scLoud){
       if(_scPlaying)_scPlaying();
       _scPlaying=stopLoud;
@@ -854,7 +867,7 @@ function renderSlonBub(msg,isOut){
     }else if(vid.paused){vid.play().catch(()=>{});wrap.classList.remove('sc-paused');}
     else{vid.pause();wrap.classList.add('sc-paused');}
   };
-  trBtn.onclick=()=>_vbTranscribe(msg,wrap,trBtn,txtEl,async()=>{await ready;return srcUrl;});
+  trBtn.onclick=()=>_vbTranscribe(msg,wrap,trBtn,txtEl,vid._scLoad);
   return wrap;
 }
 
@@ -911,29 +924,18 @@ function icoSvgPlay(){return '<svg viewBox="0 0 24 24" style="width:1em;height:1
 function icoSvgStop(){return '<svg viewBox="0 0 24 24" style="width:1em;height:1em;fill:currentColor"><path d="M6 6h12v12H6z"/></svg>';}
 
 // ── Patch appendMsg for voice+slon ──
-const _origAppendMsg=appendMsg;
-appendMsg=function(msg,container){
+const _origAppendMsg=_appendBubble;
+_appendBubble=function(msg,container){
   if(msg.voiceData){
     const c=container||$('msgs');
     if(msg.sender==='system'){_origAppendMsg(msg,c);return;}
     const isOut=msg.sender==='me';
     const wrap=document.createElement('div');wrap.className='msg '+(isOut?'out':'inc');wrap.dataset.msgId=msg.id;
-    const av=document.createElement('div');av.className='msg-av';
-    if(isOut){if(myAvatar){const i=document.createElement('img');i.src=myAvatar;av.appendChild(i);}else av.innerHTML=_avHtml(myUsername,myNick||myUsername);}
-    else{const src=msg.avatar||peerAvatars[msg.senderId]||null;if(src){const i=document.createElement('img');i.src=src;av.appendChild(i);}else av.innerHTML=_avHtml(msg.senderId||msg.name,msg.name||'?');}
     const body=document.createElement('div');body.className='msg-body';
-    if(!isOut&&msg.name){
-    const w=document.createElement('div');w.className='msg-who';
-    const hasPrem=msg.senderId&&peerPremium[msg.senderId];
-    // ⭐ значок Premium + верифицированный SLON канал
-    const badge=hasPrem?_badge('prem'):'';
-    const elephantBadge=(msg.senderId&&peerElephantBadges[msg.senderId])?_badge('slon'):'';
-    w.innerHTML=esc(msg.name)+elephantBadge+badge;
-    body.appendChild(w);
-  }
+    _msgSender(wrap,body,msg,isOut);
     body.appendChild(renderVoiceBub(msg,isOut));
     const t=document.createElement('div');t.className='msg-time';t.textContent=msg.time+(isOut?' ✓✓':'');
-    body.appendChild(t);wrap.appendChild(av);wrap.appendChild(body);c.appendChild(wrap);
+    body.appendChild(t);wrap.appendChild(body);c.appendChild(wrap);
     return;
   }
   if(msg.slonData){
@@ -941,22 +943,11 @@ appendMsg=function(msg,container){
     if(msg.sender==='system'){_origAppendMsg(msg,c);return;}
     const isOut=msg.sender==='me';
     const wrap=document.createElement('div');wrap.className='msg '+(isOut?'out':'inc');wrap.dataset.msgId=msg.id;
-    const av=document.createElement('div');av.className='msg-av';
-    if(isOut){if(myAvatar){const i=document.createElement('img');i.src=myAvatar;av.appendChild(i);}else av.innerHTML=_avHtml(myUsername,myNick||myUsername);}
-    else{const src=msg.avatar||peerAvatars[msg.senderId]||null;if(src){const i=document.createElement('img');i.src=src;av.appendChild(i);}else av.innerHTML=_avHtml(msg.senderId||msg.name,msg.name||'?');}
     const body=document.createElement('div');body.className='msg-body';
-    if(!isOut&&msg.name){
-    const w=document.createElement('div');w.className='msg-who';
-    const hasPrem=msg.senderId&&peerPremium[msg.senderId];
-    // ⭐ значок Premium + верифицированный SLON канал
-    const badge=hasPrem?_badge('prem'):'';
-    const elephantBadge=(msg.senderId&&peerElephantBadges[msg.senderId])?_badge('slon'):'';
-    w.innerHTML=esc(msg.name)+elephantBadge+badge;
-    body.appendChild(w);
-  }
+    _msgSender(wrap,body,msg,isOut);
     body.appendChild(renderSlonBub(msg,isOut));
     wrap.classList.add('msg-slon');
-    wrap.appendChild(av);wrap.appendChild(body);c.appendChild(wrap);
+    wrap.appendChild(body);c.appendChild(wrap);
     return;
   }
   _origAppendMsg(msg,container);

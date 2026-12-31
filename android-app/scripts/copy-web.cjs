@@ -6,7 +6,7 @@ fs.rmSync(www,{recursive:true,force:true});fs.mkdirSync(www,{recursive:true});
 const copy=(rel)=>{const src=path.join(root,rel),dst=path.join(www,rel);
   if(fs.statSync(src).isDirectory()){fs.mkdirSync(dst,{recursive:true});for(const f of fs.readdirSync(src))copy(path.join(rel,f));}
   else fs.copyFileSync(src,dst);};
-for(const f of ['index.html','style.css','manifest.json','sw.js','js','icons','img'])copy(f);
+for(const f of ['index.html','style.css','manifest.json','sw.js','privacy.html','terms.html','js','icons','img'])copy(f);
 // index.html приложения — загрузчик: свежий интерфейс с сайта, встроенная копия (app.html) — если сети нет
 fs.renameSync(path.join(www,'index.html'),path.join(www,'app.html'));
 fs.copyFileSync(path.join(__dirname,'loader.html'),path.join(www,'index.html'));

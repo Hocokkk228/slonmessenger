@@ -360,11 +360,13 @@ function _npApply(el,val){
   const {np}=_avFrameParse(val);
   const cur=el.dataset.np||'';
   if(cur===np)return;
-  el.querySelector(':scope > .np')?.remove();
+  const old=el.querySelector(':scope > .np');
+  if(old){_npVisible?.unobserve(old);old.remove();}
   el.classList.remove('np-host');delete el.dataset.np;
   if(!np||!NAME_PLATES.some(p=>p.id===np))return;
   const d=document.createElement('div');d.className='np np-'+np;d.innerHTML=_npInner(np);
   el.classList.add('np-host');el.dataset.np=np;el.prepend(d);
+  if(_npVisible)_npVisible.observe(d);else d.classList.add('np-visible');
 }
 function _npPaint(pid){try{_npApply($('si-'+pid),peerAvFrames[pid]||'');}catch(e){}}
 for(const fn of ['updateSbName','addSbItem']){
@@ -372,8 +374,10 @@ for(const fn of ['updateSbName','addSbItem']){
   const f=window[fn];
   window[fn]=function(pid){const r=f.apply(this,arguments);_npPaint(pid);return r;};
 }
-// профили собеседников обновляются — перекрашиваем их строки в списке
-setInterval(()=>{if(document.visibilityState==='visible')for(const pid of Object.keys(peerAvFrames||{}))_npPaint(pid);},5000);
+// Обе ветки обновления профиля вызывают updateSbName. Анимируем только видимые плашки.
+const _npVisible=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+  for(const entry of entries)entry.target.classList.toggle('np-visible',entry.isIntersecting);
+},{rootMargin:'72px 0px'}):null;
 
 // ════════ Секции выбора в «Кастомизации профиля» ════════
 function _cosPickSection(title,list,cur,kind,demo,hint){

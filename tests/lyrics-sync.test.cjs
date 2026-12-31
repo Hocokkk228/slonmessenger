@@ -7,6 +7,7 @@ function device(user){
     myUsername:user,_e2eVk:'vault-key',_hubUp:true,_hubAwaitVault:false,SRV_KIND:'yc',_mm:{list:[]},_pxMe:()=>({playlist:[]}),
     localStorage:{getItem:k=>ls.get(k)||null,setItem:(k,v)=>ls.set(k,String(v))},
     _idb:{_ready:false,async put(k,v){db.set(k,v);return true}},_e2eK:k=>'e2e:'+ctx.myUsername+':'+k,
+    _hubVaultKey:()=>ctx._e2eK(ctx.SRV_KIND==='cf'?'vsince_cf':'vsince'),
     _e2eEnc:o=>new TextEncoder().encode(JSON.stringify(o)),
     E2E:{async sealBytes(k,b){assert.equal(k,'vault-key');return b},b64:b=>Buffer.from(b).toString('base64'),unb64:()=>new Uint8Array(32).fill(7)},
     _lrcKey:t=>(t.artist+'|'+t.title).toLowerCase(),_lrcGet:async k=>lyrics.get(k)||null,_lrcPut:async(k,v)=>{lyrics.set(k,v)},
@@ -17,7 +18,10 @@ function device(user){
     window:{addEventListener(){}},setInterval(fn){timers.push(fn)},setTimeout(fn){timeouts.push(fn)},IDBKeyRange:{bound(){}}};
   vm.createContext(ctx);vm.runInContext(code,ctx);ctx.lyrics=lyrics;ctx.timers=timers;ctx.timeouts=timeouts;ctx.advance=()=>{now+=6000};devices.push(ctx);return ctx;
 }
-async function flush(){for(let i=0;i<30;i++)await new Promise(r=>setImmediate(r));}
+// Время работы фонового пула WebCrypto не зависит от числа вызовов setImmediate.
+async function flush(){
+  for(let i=0;i<10;i++)await new Promise(r=>setTimeout(r,1));
+}
 (async()=>{
   const a=device('alice'),b=device('alice'),other=device('bob');
   b._e2eVk=null;

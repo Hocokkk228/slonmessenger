@@ -100,9 +100,8 @@ function sendMsg(){
       const bub=document.querySelector('[data-msg-id="'+mid+'"] .msg-bub');
       if(bub)bub.innerHTML=linkify(txt)+'<span style="font-size:10px;opacity:.5;margin-left:4px">ред.</span>';
       saveAll();
-      if(activeChat&&activeChat!=='ai'&&activeChat!=='saved'&&!found.m._e2e)
-        sendData(conns[activeChat]||activeChat,{type:'msg_edit',id:mid,text:txt});
-      if(typeof _mlEdit==='function')_mlEdit(found.pid,mid,{text:txt,edited:true});
+      if(activeChat?.startsWith('g_'))sendData(conns[activeChat]||activeChat,{type:'msg_edit',id:mid,text:txt});
+      else if(found.pid!=='ai'&&typeof _mlEdit==='function')_mlEdit(found.pid,mid,{text:txt,edited:true});
     }
     cancelEdit();
     return;
@@ -128,19 +127,8 @@ function sendMsg(){
       chatHist.ai.push(r);appendMsg(r);scrollDown();saveAll();
       updatePreview('ai',': '+r.text.slice(0,25));
     },delay);
-  }else if(activeChat==='saved'){
-    // Избранное — личный блокнот: только на свои устройства
-    if(typeof _mlPost==='function')_mlPost('saved',{id:mid,k:'text',text:txt,ts,reply:reply||undefined});
   }else{
-    const c=conns[activeChat];
-    if(_fbMode||c?.open){
-      // при шифровании открытый текст не шлём: сообщение идёт зашифрованным в журнале
-      if(!(typeof _e2eOn!=='undefined'&&_e2eOn&&typeof _hubUp!=='undefined'&&_hubUp)&&!(typeof _e2eMust==='function'&&_e2eMust(activeChat)))
-        sendData(c||activeChat,{type:'msg',id:mid,text:txt,ts,nick:myNick||('@'+myUsername),avatar:myAvatar||null,reply:reply||undefined});
-      // Журнал: доставка офлайн-собеседнику и синк на все устройства (sync.js)
-      if(typeof _mlPost==='function')_mlPost(activeChat,{id:mid,k:'text',text:txt,ts,reply:reply||undefined});
-    }
-    else toast('Нет интернета — сообщение не отправлено');
+    _mlPost(activeChat,{id:mid,k:'text',text:txt,ts,reply:reply||undefined});
   }
 }
 
@@ -171,7 +159,31 @@ function recvMsg(pid,text,nick,avatar,mid,ts,reply){
   saveAll();
 }
 
-function appendMsg(msg,container){
+// В личке подпись и аватар у каждой реплики не видны. Не создаём сотни лишних картинок.
+function _msgSender(wrap,body,msg,isOut){
+  if(!$('msgs').classList.contains('is-group'))return;
+  const av=document.createElement('div');av.className='msg-av';
+  if(isOut){
+    if(myAvatar){const i=document.createElement('img');i.src=myAvatar;av.appendChild(i);}
+    else av.innerHTML=_avHtml(myUsername,myNick||myUsername);
+  }else{
+    const src=msg.avatar||peerAvatars[msg.senderId]||null;
+    if(src){const i=document.createElement('img');i.src=src;av.appendChild(i);}
+    else av.innerHTML=_avHtml(msg.senderId||msg.name,msg.name||'?');
+  }
+  if(!isOut&&msg.name){
+    const w=document.createElement('div');w.className='msg-who';
+    const hasPrem=msg.senderId&&peerPremium[msg.senderId];
+    // ⭐ значок Premium + верифицированный SLON канал
+    const badge=hasPrem?_badge('prem'):'';
+    const elephantBadge=(msg.senderId&&peerElephantBadges[msg.senderId])?_badge('slon'):'';
+    w.innerHTML=esc(msg.name)+elephantBadge+badge;
+    body.appendChild(w);
+  }
+  wrap.appendChild(av);
+}
+
+function _appendBubble(msg,container){
   const c=container||$('msgs');
   // старые служебные «Подключение к @… через Firebase…» больше не показываем
   if(msg.sender==='system'&&/^(Подключение|Соединение установлено|Собеседник отключился)/.test(msg.text||''))return;
@@ -198,25 +210,8 @@ function appendMsg(msg,container){
   }
   const isOut=msg.sender==='me';
   const wrap=document.createElement('div');wrap.className='msg '+(isOut?'out':'inc');
-  const av=document.createElement('div');av.className='msg-av';
-  if(isOut){
-    if(myAvatar){const i=document.createElement('img');i.src=myAvatar;av.appendChild(i);}
-    else av.innerHTML=_avHtml(myUsername,myNick||myUsername);
-  }else{
-    const src=msg.avatar||peerAvatars[msg.senderId]||null;
-    if(src){const i=document.createElement('img');i.src=src;av.appendChild(i);}
-    else av.innerHTML=_avHtml(msg.senderId||msg.name,msg.name||'?');
-  }
   const body=document.createElement('div');body.className='msg-body';
-  if(!isOut&&msg.name){
-    const w=document.createElement('div');w.className='msg-who';
-    const hasPrem=msg.senderId&&peerPremium[msg.senderId];
-    // ⭐ значок Premium + верифицированный SLON канал
-    const badge=hasPrem?_badge('prem'):'';
-    const elephantBadge=(msg.senderId&&peerElephantBadges[msg.senderId])?_badge('slon'):'';
-    w.innerHTML=esc(msg.name)+elephantBadge+badge;
-    body.appendChild(w);
-  }
+  _msgSender(wrap,body,msg,isOut);
   if(msg.type==='call'){
     const out=!!msg.callOutgoing, oc=msg.callOutcome, vid=!!msg.isVideo;
     const kind=vid?'видеозвонок':'звонок', Kind=vid?'Видеозвонок':'Звонок';
@@ -245,7 +240,7 @@ function appendMsg(msg,container){
     const img=document.createElement('img');img.loading='lazy';
     // Показываем маленький thumb сразу (если есть), полноразмерное фото подгружаем асинхронно (может лежать в IndexedDB после перезагрузки)
     if(msg.photoThumb)img.src=msg.photoThumb;
-    _resolvePhotoSrc(pid2).then(src=>{if(src)img.src=src;});
+    img.decoding='async';_bubblePreview(img,pid2,_resolvePhotoSrc);
     bub.appendChild(img);
     if(msg.caption){const caption=document.createElement('div');caption.className='photo-caption';caption.innerHTML=linkify(msg.caption);caption.onclick=e=>e.stopPropagation();bub.appendChild(caption);}
     // Прогресс отправки
@@ -259,7 +254,7 @@ function appendMsg(msg,container){
     const bub=document.createElement('div');bub.className='video-bub';
     bub.innerHTML='<video preload="metadata" muted playsinline></video><span class="vb-play"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span><span class="vb-name">'+esc(msg.fileInfo.name)+'</span>';
     const v=bub.querySelector('video');
-    _resolveFileSrc(msg.fileDataId).then(src=>{if(src)v.src=src+(String(src).startsWith('blob:')?'':'')+'#t=0.1';});
+    _bubblePreview(v,msg.fileDataId,_resolveFileSrc,'#t=0.1');
     bub.onclick=()=>openMedia(msg);
     const prog=document.createElement('div');prog.className='upload-progress';
     if(msg.uploadProgress!=null&&msg.uploadProgress<100){_renderProgressRing(prog,msg.uploadProgress);}else{prog.style.display='none';}
@@ -305,7 +300,7 @@ function appendMsg(msg,container){
   body.appendChild(t);
   if(msg.pinned){const pin=document.createElement('div');pin.className='msg-pin-badge';pin.innerHTML='<svg viewBox="0 0 24 24"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>';body.insertBefore(pin,body.firstChild);}
   wrap.dataset.msgId=msg.id;
-  wrap.appendChild(av);wrap.appendChild(body);wrap.appendChild(menuBtn);c.appendChild(wrap);
+  wrap.appendChild(body);wrap.appendChild(menuBtn);c.appendChild(wrap);
 }
 
 function sysMsg(id,text){
@@ -313,8 +308,7 @@ function sysMsg(id,text){
   if(!h[id])h[id]=[];
   h[id].push({sender:'system',text});
   if(activeChat===id){
-    const d=document.createElement('div');d.className='sys';d.textContent=text;
-    $('msgs').appendChild(d);scrollDown();
+    appendMsg(h[id][h[id].length-1]);scrollDown();
   }
 }
 
@@ -444,8 +438,12 @@ function startReply(m){
 function cancelReply(){_replyTo=null;$('inpWrap').classList.remove('replying');}
 // нажали на цитату — прокрутить к исходному сообщению и подсветить
 function jumpToMsg(id){
-  if(!document.querySelector('[data-msg-id="'+id+'"]'))_rcFlush();
-  const el=document.querySelector('[data-msg-id="'+id+'"]');
+  const box=$('msgs'),selector='[data-msg-id="'+CSS.escape(String(id))+'"]';
+  let el=box.querySelector(selector);
+  if(!el&&activeChat){
+    const i=_rcHistory(activeChat).findIndex(m=>String(m?.id)===String(id));
+    if(i>=0){_rcShow(activeChat,i);el=box.querySelector(selector);}
+  }
   if(!el){toast('Сообщение не найдено');return;}
   el.scrollIntoView({behavior:'smooth',block:'center'});
   el.classList.remove('msg-flash');void el.offsetWidth;el.classList.add('msg-flash');
@@ -574,7 +572,7 @@ function togglePinMsg(msg){
   saveAll();
   // Сообщаем собеседнику
   if(activeChat&&activeChat!=='ai'&&activeChat!=='saved'){
-    sendData(conns[activeChat]||activeChat,{type:'msg_pin',id:msg.id,pinned:msg.pinned,text:msg.text?.slice(0,60)||''});
+    sendData(conns[activeChat]||activeChat,{type:'msg_pin',id:msg.id,pinned:msg.pinned});
   }
 }
 
@@ -613,8 +611,7 @@ function scrollToPinned(){
   const pinned=hist.filter(m=>m.pinned);
   if(!pinned.length)return;
   const last=pinned[pinned.length-1];
-  const el=document.querySelector('[data-msg-id="'+last.id+'"]');
-  if(el)el.scrollIntoView({behavior:'smooth',block:'center'});
+  jumpToMsg(last.id);
 }
 
 function deleteChatFor(forAll){
@@ -647,60 +644,161 @@ function _handleChatDelete(pid,data){
   toast((peerNames[pid]||('@'+pid))+' удалил историю чата');
 }
 
-// Открытие чата как в Telegram: сразу — последние сообщения, остальное дорисовывается
-// порциями в фоне (прокрутка не прыгает). Раньше рисовалась вся история разом — чат открывался с лагом.
-let _rcJob=null,_rcMore=null;
-function renderChat(id){
-  if(_rcJob){clearTimeout(_rcJob);_rcJob=null;}
-  const c=$('msgs');c.innerHTML='';
-  c.dataset.lastMsgTs='0'; // сброс для date-separator
-  const hist=(id.startsWith('g_')?grpHist[id]:chatHist[id])||[];
-  let start=Math.max(0,hist.length-50);
-  const part=(from,to)=>{
-    const f=document.createElement('div');       // собираем вне страницы — одна вставка вместо сотен
-    if(from===0)f.insertAdjacentHTML('beforeend','<div class="sys">Начало чата</div>');
-    for(let i=from;i<to;i++)if(hist[i])appendMsg(hist[i],f);
-    return f;
-  };
-  const first=part(start,hist.length);
-  c.append(...first.childNodes);
-  c.dataset.lastMsgTs=first.dataset.lastMsgTs||'0';
-  scrollDown(true);
-  _updatePinnedBar();
-  _sendRead(id,true);
-  _rcMore=()=>{
-    _rcJob=null;
-    if(activeChat!==id||!start)return false;
-    const end=start;start=Math.max(0,start-150);
-    const f=part(start,end);
-    // на стыке порций один и тот же день — второй разделитель даты не нужен
-    const seps=f.querySelectorAll('.date-separator'),lastNew=seps[seps.length-1],firstOld=c.querySelector('.date-separator');
-    if(lastNew&&firstOld&&firstOld.textContent===lastNew.textContent)firstOld.remove();
-    const h0=c.scrollHeight,t0=c.scrollTop;
-    c.prepend(...f.childNodes);
-    c.scrollTop=t0+(c.scrollHeight-h0);
-    if(start)_rcJob=setTimeout(_rcMore,80);
-    return true;
-  };
-  if(start)_rcJob=setTimeout(_rcMore,300);
+// В DOM держим только несколько соседних страниц. Границы берём из реальных
+// сообщений, т.к. синхронизация может удалить запись или заменить массив истории.
+const _rcSize=32;
+let _rcView=null;
+function _rcHistory(id){return (id.startsWith('g_')?grpHist[id]:chatHist[id])||[];}
+function _rcWrite(page,msg){
+  const before=page.lastElementChild;
+  _appendBubble(msg,page);
+  const el=page.lastElementChild;
+  if(el&&el!==before)el._entry=msg;
 }
-// дорисовать всю историю сразу (переход к старому сообщению по ответу)
-function _rcFlush(){while(_rcJob){clearTimeout(_rcJob);if(!_rcMore())break;}}
+function _rcPage(hist,from,to,prevTs){
+  const page=document.createElement('div');
+  page.className='history-page';
+  page.dataset.lastMsgTs=String(prevTs||0);
+  if(!from)page.innerHTML='<div class="sys">Начало чата</div>';
+  for(let i=from;i<to;i++)if(hist[i])_rcWrite(page,hist[i]);
+  return page;
+}
+function _rcEdge(box,hist,older){
+  let page=older?box.firstElementChild:box.lastElementChild;
+  for(;page;page=older?page.nextElementSibling:page.previousElementSibling){
+    let el=older?page.firstElementChild:page.lastElementChild;
+    for(;el;el=older?el.nextElementSibling:el.previousElementSibling){
+      const m=el._entry;if(!m)continue;
+      let i=hist.indexOf(m);
+      if(i<0&&m.id)i=hist.findIndex(x=>x?.id===m.id);
+      if(i>=0)return i;
+    }
+  }
+  return -1;
+}
+function _rcShow(id,center){
+  const box=$('msgs'),hist=_rcHistory(id);
+  const from=Math.max(0,center==null?hist.length-40:Math.min(hist.length-40,center-20));
+  const to=Math.min(hist.length,from+40);
+  _rcView={id,older:from>0,newer:to<hist.length};
+  box.classList.toggle('is-group',id.startsWith('g_')||id==='ai');
+  box.replaceChildren(_rcPage(hist,from,to));
+  $('scrollDownBtn')?.classList.toggle('show',_rcView.newer);
+}
+function _rcTrim(box,older){
+  while(box.childElementCount>5){
+    if(older){box.lastElementChild.remove();_rcView.newer=true;}
+    else{box.firstElementChild.remove();_rcView.older=true;}
+  }
+}
+// При догрузке запоздавших сообщений собираем одно окно за кадр. Привязка
+// к видимой строке сохраняется, даже когда перед ней вставилась новая запись.
+function _rcRefresh(id){
+  const view=_rcView;
+  if(!view||view.id!==id)return renderChat(id);
+  if(view.refresh)return;
+  view.refresh=requestAnimationFrame(()=>{
+    view.refresh=0;
+    if(_rcView!==view||activeChat!==id)return;
+    const box=$('msgs');
+    if(!view.newer&&box.scrollHeight-box.scrollTop-box.clientHeight<96)return renderChat(id);
+    const hist=_rcHistory(id);
+    const y=box.scrollTop+Math.min(190,box.clientHeight/2);
+    for(const node of box.querySelectorAll('.history-page > *')){
+      const m=node._entry;
+      if(!m||node.offsetTop+node.offsetHeight<y)continue;
+      const i=hist.indexOf(m);if(i<0)continue;
+      const pos=node.offsetTop-box.scrollTop;
+      _rcShow(id,i);
+      const anchor=Array.from(box.firstElementChild.children).find(el=>el._entry===m);
+      if(anchor)box.scrollTo({top:anchor.offsetTop-pos,behavior:'instant'});
+      _updatePinnedBar();
+      return;
+    }
+    renderChat(id);
+  });
+}
+function _rcExtend(box,older){
+  const v=_rcView,hist=_rcHistory(v.id);
+  const edge=_rcEdge(box,hist,older);
+  if(edge<0)return;
+  const from=older?Math.max(0,edge-_rcSize):edge+1;
+  const to=older?edge:Math.min(hist.length,from+_rcSize);
+  if(older)v.older=from>0;else v.newer=to<hist.length;
+  if(from>=to)return;
+  const page=_rcPage(hist,from,to,older?0:box.lastElementChild.dataset.lastMsgTs);
+  // Сохраняем видимую позицию при добавлении/снятии страницы сверху.
+  const first=box.firstElementChild.firstElementChild;
+  const anchor=older?(first?.nextElementSibling||first||box.firstElementChild):box.lastElementChild;
+  const adjust=older||box.childElementCount>=5;
+  const pos=adjust?anchor.offsetTop-box.scrollTop:0;
+  if(older){
+    if(first?.classList.contains('date-separator')&&page.dataset.lastMsgTs!=='0'&&
+      first.textContent===fmtDateSeparator(+page.dataset.lastMsgTs))first.remove();
+    box.prepend(page);
+  }else box.append(page);
+  _rcTrim(box,older);
+  if(adjust)box.scrollTo({top:anchor.offsetTop-pos,behavior:'instant'});
+}
+function _rcOnScroll(){
+  const v=_rcView,box=$('msgs');
+  if(!v||v.id!==activeChat||!box.clientHeight)return;
+  const y=box.scrollTop,rest=box.scrollHeight-box.clientHeight-y;
+  const limit=Math.min(box.clientHeight*.7,620);
+  if(v.older&&y<limit&&y<rest)_rcExtend(box,true);
+  else if(v.newer&&rest<limit)_rcExtend(box,false);
+  $('scrollDownBtn')?.classList.toggle('show',v.newer||rest>300);
+}
+$('msgs')?.addEventListener('scroll',_rcOnScroll,{passive:true});
+
+// Точка входа для живых сообщений. Расширения рисуют только содержимое пузыря.
+function appendMsg(msg,container){
+  if(container)return _appendBubble(msg,container);
+  const box=$('msgs'),v=_rcView;
+  if(!v||v.id!==activeChat)return _appendBubble(msg,box);
+  if(v.newer){
+    if(msg.sender==='me'){_rcShow(activeChat);scrollDown(true);}
+    return;
+  }
+  let page=box.lastElementChild;
+  if(!page?.classList.contains('history-live')||page.childElementCount>=_rcSize){
+    if(box.childElementCount>=5){
+      const next=box.children[1],pos=next.offsetTop-box.scrollTop;
+      if(pos>0){
+        v.newer=true;
+        if(msg.sender==='me')scrollDown(true);
+        else $('scrollDownBtn')?.classList.add('show');
+        return;
+      }
+      box.firstElementChild.remove();v.older=true;
+      box.scrollTo({top:next.offsetTop-pos,behavior:'instant'});
+    }
+    const prevTs=page?.dataset.lastMsgTs;
+    page=document.createElement('div');page.className='history-page history-live';
+    page.dataset.lastMsgTs=prevTs||'0';box.append(page);
+  }
+  _rcWrite(page,msg);
+}
+function renderChat(id){
+  _rcShow(id);
+  _updatePinnedBar();
+  scrollDown(true);
+  _sendRead(id,true);
+}
 
 // «Прочитано» собеседнику: чат открыт и виден на экране. Шлём «всё до последнего
 // входящего» (upto) — надёжно, даже если какое-то отдельное подтверждение потерялось.
 function _sendRead(id,force){
   if(!id||id==='ai'||id==='saved'||id.startsWith('g_')||(typeof _isChannelId==='function'&&_isChannelId(id)))return;
   if(document.visibilityState!=='visible'||activeChat!==id)return;
-  if(window.innerWidth<=640&&$('sidebar')?.classList.contains('open'))return;   // на телефоне открыт список, а не чат
+  if(_compactUI&&$('sidebar')?.classList.contains('open'))return;   // на телефоне открыт список, а не чат
   const hist=chatHist[id]||[];
-  const unread=hist.filter(m=>m.sender==='inc'&&!m.readSent);
+  const unread=hist.filter(m=>m?.sender==='inc'&&!m.readSent);
   if(!unread.length&&!force)return;
   let upto=0;for(let i=hist.length-1;i>=0;i--){const m=hist[i];if(m&&m.sender==='inc'&&(m.ts||0)>upto){upto=m.ts;break;}}
   if(!upto)return;
   sendData(conns[id]||id,{type:'read',ids:unread.map(m=>m.id).slice(-50),upto});
-  unread.forEach(m=>m.readSent=true);
-  saveAll();
+  if(unread.length){unread.forEach(m=>m.readSent=true);saveAll();}
 }
 // Вернулись в приложение / закрыли список на телефоне — дочитываем открытый чат
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(()=>_sendRead(activeChat),300);});
@@ -741,9 +839,8 @@ function _syncInpState(){
     i.addEventListener('compositionupdate',e=>{_inpComp=e.data||'';_syncInpState();});
     i.addEventListener('compositionend',()=>{_inpComp='';});
     ['compositionend','keyup','change','paste','cut'].forEach(ev=>i.addEventListener(ev,()=>setTimeout(_syncInpState,0)));
-    let t=null;
-    i.addEventListener('focus',()=>{clearInterval(t);t=setInterval(_syncInpState,300);});
-    i.addEventListener('blur',()=>{clearInterval(t);_syncInpState();});
+    i.addEventListener('input',_syncInpState);
+    i.addEventListener('blur',_syncInpState);
   };
   bind();
 })();
@@ -824,18 +921,11 @@ async function sendFileTo(fid,name,mime,isImg,data,ts,caption){
         avatar:myAvatar||null,fileName:name,fileMime:mime,fileIsImg:isImg,ts:ts||Date.now()
       }).catch(()=>{});
     }
-  }else if(activeChat!=='ai'&&(activeChat==='saved'||_fbMode||conns[activeChat]?.open||(typeof _mlHubReady==='function'&&_mlHubReady()))){
-    const chat=activeChat;
-    // Через журнал: дойдёт, даже если собеседник офлайн, и появится на всех устройствах
-    if(typeof _mlSendMedia==='function'&&(_mlOn()||(typeof _mlHubReady==='function'&&_mlHubReady()))){
-      const m=(chatHist[chat]||[]).find(x=>x.id===fid);
-      const ok=await _mlSendMedia(chat,fid,isImg?'photo':'file',data,{name,mime,ts,size:m?.fileInfo?.size||'',caption},
-        pct=>_setMsgUploadProgress(fid,Math.min(99,pct)));
-      _setMsgUploadProgress(fid,100);setTimeout(()=>_setMsgUploadProgress(fid,null),500);
-      if(ok)return;
-      if(typeof _e2eMust==='function'&&_e2eMust(chat))return; // не пересылаем файл открытым текстом при сбое журнала
-    }
-    if(chat!=='saved')await doSend(conns[chat]||chat,chat);
+  }else if(activeChat!=='ai'){
+    const chat=activeChat,m=(chatHist[chat]||[]).find(x=>x.id===fid);
+    await _mlSendMedia(chat,fid,isImg?'photo':'file',data,{name,mime,ts,size:m?.fileInfo?.size||'',caption},
+      pct=>_setMsgUploadProgress(fid,Math.min(99,pct)));
+    _setMsgUploadProgress(fid,100);setTimeout(()=>_setMsgUploadProgress(fid,null),500);
   }
 }
 
@@ -926,12 +1016,22 @@ async function _resolveFileSrc(fdid){
 
 function scrollDown(force){
   const m=$('msgs');if(!m)return;
-  const last=m.lastElementChild;
-  const nearBottom=m.scrollHeight-m.scrollTop-m.clientHeight<160;
-  // человек листает историю — новое входящее не должно дёргать его вниз (как в Telegram)
-  if(force==='soft'){if(!nearBottom)return;}                 // «печатает…» и подобное — только если и так внизу
-  else if(!force&&!nearBottom&&!(last&&last.classList.contains('out')))return;
-  requestAnimationFrame(()=>{m.scrollTop=m.scrollHeight;});
+  if(_rcView?.newer){
+    if(force!==true)return;
+    _rcShow(activeChat);
+  }
+  const view=_rcView;
+  if(force!==true){
+    const last=m.lastElementChild?.lastElementChild;
+    if((force==='soft'||!last?.classList.contains('out'))&&m.scrollHeight-m.scrollTop-m.clientHeight>=160)return;
+  }
+  if(view?.scrollFrame)cancelAnimationFrame(view.scrollFrame);
+  const frame=requestAnimationFrame(()=>{
+    if(view!==_rcView)return;
+    if(view)view.scrollFrame=0;
+    m.scrollTo({top:m.scrollHeight,behavior:force===true||document.body.classList.contains('perf-nosmooth')?'instant':'smooth'});
+  });
+  if(view)view.scrollFrame=frame;
 }
 
 function resizeInp(el){

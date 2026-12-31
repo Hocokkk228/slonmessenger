@@ -181,59 +181,45 @@ function _mlSeenKey(){return _getAccountPrefix(myUsername)+'mlSeen';}
 
 // Записать сообщение себе и собеседнику (для «Избранного» — только себе)
 function _mlPost(chat,rec){
-  if(!(_mlOn()||_mlHubReady())||!chat||chat==='ai'||chat.startsWith('g_')||_isChannelId?.(chat))return null;
-  const key=_mlKey(rec.ts,rec.id);
-  const clean={};for(const k in rec)if(rec[k]!==undefined&&rec[k]!==null)clean[k]=rec[k];
-  // Сквозное шифрование (Signal): получилось — всё. Собеседник уже на шифровании, а сейчас оно
-  // недоступно — сообщение ждёт в очереди (не уходит открытым текстом). Открыто — только тем,
-  // у кого шифрования никогда не было (старая версия).
-  const must=typeof _e2eMust==='function'&&_e2eMust(chat==='saved'?myUsername:chat);
-  const ready=typeof _e2eOn!=='undefined'&&_e2eOn&&typeof _hubUp!=='undefined'&&_hubUp;
-  if((ready||must||clean.mk)&&!clean._plain){
-    return (async()=>{
-      if(ready&&await _e2ePost(chat,key,clean))return;
-      if(must||clean.mk||_e2eMust(chat==='saved'?myUsername:chat)){_e2eOutboxAdd(chat,key,clean);return;}
-      if((clean.k||'text')==='text'&&chat!=='saved')
-        sendData(conns[chat]||chat,{type:'msg',id:clean.id,text:clean.text,ts:clean.ts,nick:myNick||('@'+myUsername),avatar:myAvatar||null});
-      return _mlPost(chat,{...clean,_plain:1,mk:undefined});
-    })();
-  }
-  delete clean._plain;
-  // Наш сервер: журнал у себя и у собеседника, доставка на все устройства (галочки — по ml_ack)
-  if(typeof _hubSend==='function'&&_hubSend({t:'ml_post',chat,key,rec:clean})){
-    if(chat!=='saved'&&typeof _pushMsg==='function')_pushMsg(chat,(rec.k||'text')==='text'?rec.text:(ML_PREVIEW[rec.k]||'Медиа'));
-    return Promise.resolve();
-  }
-  window._fbSet(_mlRef(myUsername,key),{...clean,chat,out:true,from:myUsername,dev:_myDeviceId}).catch(e=>console.warn('ml self:',e));
-  let p=Promise.resolve();
-  if(chat!=='saved'){
-    if(typeof _pushMsg==='function')_pushMsg(chat,(rec.k||'text')==='text'?rec.text:(ML_PREVIEW[rec.k]||'Медиа'));
-    p=window._fbSet(_mlRef(chat,key),{...clean,chat:myUsername,out:false,from:myUsername,nick:myNick||('@'+myUsername)});
-    p.then(()=>{
-      const m=(chatHist[chat]||[]).find(x=>x.id===rec.id);
-      if(m&&(m.status==='sent'||!m.status)){m.status='delivered';_updateMsgStatus(rec.id,'delivered');saveAll();}
-    }).catch(e=>console.warn('ml peer:',e));
-  }
-  return p;
+  if(!myUsername||!rec?.id||!chat||chat==='ai'||chat.startsWith('g_')||_isChannelId?.(chat))return null;
+  const key=_mlKey(rec.ts,rec.id),owner=myUsername;
+  const clean={};for(const k in rec)if(rec[k]!=null)clean[k]=rec[k];
+  // Единственный исходящий маршрут личного сообщения. Отсутствие связи
+  // или ключа не является согласием на открытую передачу.
+  return (async()=>{
+    if(_mlHubReady()&&_e2eOn&&_e2eUser===owner){
+      try{if(await _e2ePost(chat,key,clean))return true;}catch(e){}
+    }
+    if(owner!==myUsername)return false;
+    return _e2eOutboxAdd(chat,key,clean);
+  })();
 }
 function _mlFindKey(chat,id){
   const m=(chatHist[chat]||[]).find(x=>x.id===id);
   return m?(m._mk||_mlKey(m.ts,id)):null;
 }
 function _mlEdit(chat,id,patch){
-  if(!_mlOn())return;
   const key=_mlFindKey(chat,id);if(!key)return;
   const em=(chatHist[chat]||[]).find(x=>x.id===id);
-  if(em?._e2e&&typeof _e2eOn!=='undefined'&&_e2eOn&&patch.text!=null){_e2eEdit(chat,key,em,patch.text);return;}
-  // зашифрованное сообщение открытым текстом не правим
-  if(patch.text!=null&&(em?._e2e||(typeof _e2eMust==='function'&&_e2eMust(chat==='saved'?myUsername:chat)))){toast('Нет связи с сервером — правка не отправлена');return;}
+  if(patch.text!=null){
+    if(_e2eUpdateQueued(key,patch.text))return;
+    if(!em||!_mlHubReady()||!_e2eOn){toast('Нет связи. Правка сохранена только здесь');return;}
+    _e2eEdit(chat,key,em,patch.text).catch(()=>false).then(ok=>{
+      if(!ok)toast('Правка сохранена только здесь. Ждём ключи собеседника');
+    });
+    return;
+  }
+  if(!_mlOn()&&!_mlHubReady())return;
   if(typeof _hubSend==='function'&&_hubSend({t:'ml_patch',chat,key,patch}))return;
   window._fbRef(window._fbDb,'ml/'+myUsername+'/'+key).update(patch).catch(()=>{});
   if(chat!=='saved')window._fbRef(window._fbDb,'ml/'+chat+'/'+key).update(patch).catch(()=>{});
 }
 function _mlDelete(chat,msg,forAll){
-  if(!_mlOn()||!msg)return;
+  if(!msg)return;
   const key=msg._mk||_mlKey(msg.ts,msg.id);
+  if(typeof _hubForget==='function')_hubForget(key);
+  _e2eUpdateQueued(key,null);
+  if(!_mlOn()&&!_mlHubReady())return;
   if(typeof _hubSend==='function'&&_hubSend({t:'ml_patch',chat,key,patch:forAll&&chat!=='saved'?{del:true}:{gone:true}}))return;
   if(forAll&&chat!=='saved'){
     window._fbRef(window._fbDb,'ml/'+myUsername+'/'+key).update({del:true}).catch(()=>{});
@@ -241,24 +227,18 @@ function _mlDelete(chat,msg,forAll){
   }else window._fbRef(window._fbDb,'ml/'+myUsername+'/'+key).update({gone:true}).catch(()=>{});
 }
 
-// Медиа-сообщение: сначала кусками в mstore, потом запись в журнал.
-// Получатель может быть офлайн — заберёт, когда зайдёт.
+// Личные вложения шифруются до загрузки, ключ уходит в том же конверте, что подпись.
 async function _mlSendMedia(chat,id,kind,dataUrl,meta,onProg){
-  if(!(_mlOn()||_mlHubReady())||!chat||chat==='ai'||chat.startsWith('g_')||_isChannelId(chat))return false;
+  if(!chat||chat==='ai'||chat.startsWith('g_')||_isChannelId(chat))return false;
+  const owner=myUsername;
   try{
-    // На наш сервер; если у устройства ещё нет токена — по-старому, в Firebase
-    let m,mk;
-    const must=typeof _e2eMust==='function'&&_e2eMust(chat==='saved'?myUsername:chat);
-    if(must&&!(typeof _e2eOn!=='undefined'&&_e2eOn&&typeof _apiToken==='function'&&_apiToken())){toast('Шифрование ещё не готово — попробуй через пару секунд');return false;}
-    if(typeof _e2eOn!=='undefined'&&_e2eOn&&typeof _apiToken==='function'&&_apiToken()){
-      const enc=await _e2eEncryptMedia(dataUrl,meta.mime);
-      mk=enc.mk;m=await _srvUploadBlob(enc.blob,'application/octet-stream','',onProg);
-    }
-    else if(typeof _apiToken==='function'&&_apiToken())m=await _srvUpload(dataUrl,{mime:meta.mime,name:meta.name},onProg);
-    else await _msUpload(id,dataUrl,{kind,mime:meta.mime||'',name:meta.name||''},onProg);
-    await _mlPost(chat,{id,k:kind,m,mk,ts:meta.ts||Date.now(),name:meta.name,mime:meta.mime,size:meta.size,
-      dur:meta.dur,wave:meta.wave?meta.wave.join(','):undefined,caption:meta.caption||undefined});
-    return true;
+    if(!owner||!_apiToken())throw Error('Для отправки файла дождись подключения');
+    const enc=await _e2eEncryptMedia(dataUrl,meta.mime);
+    if(owner!==myUsername)return false;
+    const mk=enc.mk,m=await _srvUploadBlob(enc.blob,'application/octet-stream','',onProg);
+    if(owner!==myUsername)return false;
+    return !!(await _mlPost(chat,{id,k:kind,m,mk,ts:meta.ts||Date.now(),name:meta.name,mime:meta.mime,size:meta.size,
+      dur:meta.dur,wave:meta.wave?meta.wave.join(','):undefined,caption:meta.caption||undefined}));
   }catch(e){console.warn('ml media:',e);toast('Не удалось отправить медиа: '+e.message);return false;}
 }
 
@@ -331,7 +311,7 @@ function _mlCancelMediaRetry(key){
 
 async function _mlOnAdd(key,r){
   if(!r||!r.id||!r.chat||r.del||r.gone)return;
-  const chat=r.chat,out=!!r.out;
+  const chat=r.chat,out=!!r.out,owner=myUsername;
   if(!out&&blockedUsers[chat])return;
   if(!out&&chat!=='saved'&&typeof _privacyGate==='function'&&!_privacyGate(chat,{type:r.k==='text'||!r.k?'msg':'file_start'}))return;
   const hist=chatHist[chat]||(chatHist[chat]=[]);
@@ -354,6 +334,7 @@ async function _mlOnAdd(key,r){
     let msg;
     try{msg=await _mlMaterialize(key,r);}
     catch(e){console.warn('ml materialize:',r.id,e);_mlRetryMedia(key,r);return;}
+    if(owner!==myUsername||chatHist[chat]!==hist)return;
     _mlCancelMediaRetry(key);
     if(have){const i=hist.indexOf(have);if(i>=0)hist.splice(i,1);document.querySelector('[data-msg-id="'+r.id+'"]')?.remove();}
     if(hist.some(m=>m.id===r.id))return;   // успело прийти другим путём
@@ -361,7 +342,7 @@ async function _mlOnAdd(key,r){
     const isLast=!hist.some(m=>m!==msg&&(m.ts||0)>(msg.ts||0));
     if(!isLast)hist.sort((a,b)=>(a.ts||0)-(b.ts||0));
     if(activeChat===chat){
-      if(isLast){appendMsg(msg);scrollDown();}else renderChat(chat);
+      if(isLast){appendMsg(msg);scrollDown();}else _rcRefresh(chat);
       if(!out)setTimeout(()=>_sendRead(chat),50);
     }
     const k=msg.gift?'gift':msg.photoId?'photo':msg.text!=null?'text':msg.voiceData?'voice':msg.slonData?'slon':msg.fileInfo?'file':'text';
@@ -433,63 +414,34 @@ saveAll=function(){
 };
 
 
-// ════════ Очередь исходящих (когда сервер недоступен) ════════
-// Только текст: медиа (крупные блобы) сюда не кладём. Хранится по аккаунту.
-// Досылается при переподключении к серверу; сервер идемпотентен по ключу.
+// Старые установки сохраняли отдельную очередь текстов при отсутствии сети.
+// Переносим её только после подтверждения записи в единую очередь.
 const _obKey=()=>'sl_u_'+myUsername+'_outbox';
-function _obLoad(){try{const a=JSON.parse(localStorage.getItem(_obKey())||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}}
-function _obSave(a){try{localStorage.setItem(_obKey(),JSON.stringify(a));}catch(e){console.warn('outbox save failed',e);}}
-function _obAdd(chat,rec){
-  const a=_obLoad();
-  if(a.some(x=>x.rec&&x.rec.id===rec.id))return;      // уже в очереди
-  a.push({chat,rec,at:Date.now()});_obSave(a);
-  _obBadge();
+function _obLoad(){
+  try{const a=JSON.parse(localStorage.getItem(_obKey())||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}
 }
-// «В сети» ли мы для журнала: есть токен и живое соединение с хабом
-const _obHubMode=()=>typeof _apiToken==='function'&&_apiToken()&&typeof _hubUp!=='undefined';
-let _obDraining=false;
 async function _obDrain(){
-  if(_obDraining||!myUsername||!_hubUp)return;
-  _obDraining=true;
-  try{
-    let a=_obLoad();if(!a.length){_obBadge();return;}
-    const done=new Set();
-    for(const it of a){
-      if(!it||!it.rec||!it.chat){continue;}
-      // сообщение удалили из истории — не досылаем
-      const exists=(chatHist[it.chat]||[]).some(m=>m.id===it.rec.id)||it.chat==='saved';
-      if(!exists){done.add(it.rec.id);continue;}
-      if(!_hubUp)continue;            // связь снова пропала — оставляем на потом
-      try{const post=_mlPost0(it.chat,{...it.rec,_fromOutbox:1});if(!post)continue;await post;done.add(it.rec.id);}
-      catch(e){}
+  if(!myUsername||!_hubUp)return;
+  const old=_obLoad();
+  if(old.length){
+    const keep=[];
+    for(const it of old){
+      if(!it?.rec?.id||!it.chat)continue;
+      if(it.chat!=='saved'&&!(chatHist[it.chat]||[]).some(m=>m.id===it.rec.id))continue;
+      if(!_e2eOutboxAdd(it.chat,_mlKey(it.rec.ts,it.rec.id),it.rec))keep.push(it);
     }
-    _obSave(_obLoad().filter(it=>!done.has(it?.rec?.id)));_obBadge();
-  }finally{_obDraining=false;}
-}
-// маленький счётчик «ждут отправки» в статусе списка чатов
-function _obBadge(){
-  const n=_obLoad().length,el=document.getElementById('sbUpd');
-  if(!el)return;
-  let b=document.getElementById('obWait');
-  if(!n){b&&b.remove();return;}
-  if(!b){b=document.createElement('div');b.id='obWait';b.className='ob-wait';el.parentNode.insertBefore(b,el.nextSibling);}
-  b.textContent='Ждут отправки: '+n+' — отправим, как появится связь';
-}
-
-// Оборачиваем _mlPost: нет связи с хабом — кладём в очередь вместо потери
-const _mlPost0=_mlPost;
-_mlPost=function(chat,rec){
-  // только личные текстовые (медиа и служебное — мимо очереди)
-  const queueable=rec&&(rec.k==='text'||!rec.k)&&chat&&chat!=='ai'&&!String(chat).startsWith('g_')&&!(typeof _isChannelId==='function'&&_isChannelId(chat));
-  if(queueable&&_obHubMode()&&!_hubUp&&!rec._fromOutbox){
-    _obAdd(chat,rec);
-    return Promise.resolve();     // сообщение уже в истории (одна галочка) — досыл при связи
+    try{if(keep.length)localStorage.setItem(_obKey(),JSON.stringify(keep));else localStorage.removeItem(_obKey());}catch(e){}
   }
-  const r=_mlPost0(chat,rec);
-  return r;
-};
-
-// Досыл при переподключении и раз в 20 c на всякий
-window.addEventListener('online',()=>setTimeout(_obDrain,800));
-setInterval(()=>{if(_hubUp)_obDrain();},20000);
+  _obBadge();
+  await _e2eOutboxFlush();
+}
+function _obBadge(){
+  const el=document.getElementById('sbUpd');
+  if(!el||!myUsername)return;
+  const n=_obLoad().length+_e2eObGet().length;
+  let b=document.getElementById('obWait');
+  if(!n){b?.remove();return;}
+  if(!b){b=document.createElement('div');b.id='obWait';b.className='ob-wait';el.before(b);}
+  b.textContent='Ждут отправки: '+n+(_hubUp?' · обмен ключами':' · нет связи');
+}
 setTimeout(_obBadge,2500);

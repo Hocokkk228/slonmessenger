@@ -213,6 +213,10 @@ const LS={
 
 // ── STATE ──
 let peer=null,myId=null;
+// Не читать innerWidth между правками DOM: на Android это форсирует раскладку.
+const _compactQuery=matchMedia('(max-width:640px)');
+let _compactUI=_compactQuery.matches;
+_compactQuery.addEventListener('change',e=>{_compactUI=e.matches;});
 let myUsername='';
 let myInternalId='';
 let myPassword=''; // хэш пароля (sha256 hex)
@@ -288,6 +292,18 @@ const BG_COLORS=[
 // ── INDEXEDDB: хранилище медиа (голос, слонкружки, файлы) ──
 // Хранит бинарные данные без ограничения 5MB как у localStorage
 // ══════════════════════════════════════════════
+// Данные вложения пишем один раз. Запись относится к объекту сообщения и
+// исчезает вместе с ним. После ошибки следующее сохранение повторит попытку.
+const _attachmentWrites=new WeakMap();
+function _storeAttachment(m,kind,src){
+  let writes=_attachmentWrites.get(m);
+  if(!writes){writes=new Map();_attachmentWrites.set(m,writes);}
+  const last=writes.get(kind);
+  if(last?.src===src&&last.id===m.id)return;
+  const entry={id:m.id,src};writes.set(kind,entry);
+  const retry=()=>{if(writes.get(kind)===entry)writes.delete(kind);};
+  _saveMediaToIdb(m.id,kind,src).then(ok=>{if(!ok)retry();},retry);
+}
 const _idb={
   _db:null,
   _ready:false,
@@ -295,19 +311,38 @@ const _idb={
   init(){
     if(this._ready||this._opening)return;
     this._opening=true;
-    const req=indexedDB.open('slon_media',1);
+    let req;
+    const finish=db=>{
+      this._db=db;this._ready=!!db;this._opening=false;
+      this._retryAt=db?0:Date.now()+5000;
+      for(const fn of this._q.splice(0))fn();
+    };
+    try{req=indexedDB.open('slon_media',1);}
+    catch(e){finish(null);return;}
+    // Заблокированная вкладка не должна навсегда остановить загрузку ключей.
+    const timer=setTimeout(()=>{if(this._opening)finish(null);},10000);
+    this._request=req;
     req.onupgradeneeded=e=>{
       const db=e.target.result;
       if(!db.objectStoreNames.contains('media'))
         db.createObjectStore('media'); // key=msgId+kind
     };
     req.onsuccess=e=>{
-      this._db=e.target.result;this._ready=true;
-      this._q.forEach(fn=>fn());this._q=[];
+      clearTimeout(timer);
+      const db=e.target.result;
+      if(this._request!==req){db.close();return;}
+      db.onversionchange=db.onclose=()=>{
+        if(this._db!==db)return;
+        this._ready=false;this._db=null;db.close();
+      };
+      finish(db);
     };
-    req.onerror=()=>{console.warn('[IDB] open failed');};
+    req.onerror=()=>{clearTimeout(timer);if(this._request===req)finish(null);};
   },
-  _run(fn){this._ready?fn():this._q.push(fn);},
+  _run(fn){
+    if(this._ready||Date.now()<this._retryAt){fn();return;}
+    this._q.push(fn);this.init();
+  },
   put(key,blob){
     return new Promise(res=>{
       this._run(()=>{
@@ -315,20 +350,21 @@ const _idb={
           const tx=this._db.transaction('media','readwrite');
           tx.objectStore('media').put(blob,key);
           tx.oncomplete=()=>res(true);
-          tx.onerror=()=>res(false);
+          tx.onabort=tx.onerror=()=>res(false);
         }catch(e){res(false);}
       });
     });
   },
-  get(key){
-    return new Promise(res=>{
+  get(key,strict=false){
+    return new Promise((res,rej)=>{
+      const failed=()=>strict?rej(Error('Не удалось прочитать данные устройства')):res(null);
       this._run(()=>{
         try{
           const tx=this._db.transaction('media','readonly');
           const req=tx.objectStore('media').get(key);
           req.onsuccess=()=>res(req.result||null);
-          req.onerror=()=>res(null);
-        }catch(e){res(null);}
+          req.onerror=tx.onabort=failed;
+        }catch(e){failed();}
       });
     });
   },
@@ -339,26 +375,13 @@ const _idb={
           const tx=this._db.transaction('media','readwrite');
           tx.objectStore('media').delete(key);
           tx.oncomplete=()=>res(true);
-          tx.onerror=()=>res(false);
+          tx.onabort=tx.onerror=()=>res(false);
         }catch(e){res(false);}
       });
     });
   }
 };
 _idb.init();
-// Сохраняем медиа в IndexedDB (blob URL или data URL → Blob)
-
-
-// Загружаем медиа из IDB → свежий Blob URL
-
-
-
-
-
-
-
-
-
 
 // ════════════════════════════════════════
 // ── PEER (P2P с юзернеймом как ID) ──
@@ -1597,7 +1620,7 @@ function saveAll(){
     if(clean.photoId&&!clean.photoId.startsWith('idb:')){
       const fullPhoto=photoStore[clean.photoId];
       if(fullPhoto){
-        _saveMediaToIdb(clean.id,'photo',fullPhoto);
+        _storeAttachment(m,'photo',fullPhoto);
         clean.photoId='idb:'+clean.id+':photo';
       }
     }
@@ -1605,7 +1628,7 @@ function saveAll(){
     if(clean.fileDataId&&!clean.fileDataId.startsWith('idb:')){
       const fullFile=fileStore[clean.fileDataId];
       if(fullFile){
-        _saveMediaToIdb(clean.id,'file',fullFile);
+        _storeAttachment(m,'file',fullFile);
         clean.fileDataId='idb:'+clean.id+':file';
       }
     }
@@ -1617,7 +1640,7 @@ function saveAll(){
       const v=clean.voiceData;
       if(v.startsWith('blob:')||(!v.startsWith('idb:')&&v.startsWith('data:'))){
         // Асинхронно сохраняем в IDB (не ждём)
-        _saveMediaToIdb(clean.id,'voice',v);
+        _storeAttachment(m,'voice',v);
         clean.voiceData='idb:'+clean.id+':voice';
         clean.isUrl=false;
       }
@@ -1625,12 +1648,7 @@ function saveAll(){
     if(clean.slonData){
       const v=clean.slonData;
       if(v.startsWith('blob:')||(!v.startsWith('idb:')&&v.startsWith('data:'))){
-        _saveMediaToIdb(clean.id,'slon',v);
-        clean.slonData='idb:'+clean.id+':slon';
-        clean.isUrl=false;
-      }
-      // blob: уже сохранён ранее — ставим маркер
-      if(v.startsWith('blob:')){
+        _storeAttachment(m,'slon',v);
         clean.slonData='idb:'+clean.id+':slon';
         clean.isUrl=false;
       }
@@ -1641,13 +1659,14 @@ function saveAll(){
   const co={};for(const[k,v]of Object.entries(chatHist))if(k!=='saved')co[k]=prep(v);
   const go={};for(const[k,v]of Object.entries(grpHist))go[k]=prep(v);
   const p=_getAccountPrefix(myUsername);
+  let chatsJSON,groupsJSON;
   // Надёжная копия истории в IndexedDB (большая квота) — не страдает от обрезки
   // localStorage при переполнении. Копируем ДО возможного тримминга co/go ниже.
   try{
     if(typeof _idb!=='undefined'&&_idb){
       const u=myUsername||'';
-      _idb.put('bk_chats_'+u,JSON.parse(JSON.stringify(co)));
-      _idb.put('bk_grph_'+u,JSON.parse(JSON.stringify(go)));
+      _idb.put('bk_chats_'+u,JSON.parse(chatsJSON=JSON.stringify(co)));
+      _idb.put('bk_grph_'+u,JSON.parse(groupsJSON=JSON.stringify(go)));
       // Копия ключевых полей профиля/кастомизации — чтобы не слетали при перезагрузке
       _idb.put('bk_prof_'+u,{
         nick:myNick,lastName:myLastName,bio:myBio,avatar:myAvatar,
@@ -1663,7 +1682,7 @@ function saveAll(){
   const savedPrepped=prep(chatHist.saved||[]);
   try{localStorage.setItem(p+'savedMsgs',JSON.stringify(savedPrepped));}catch(e){console.warn('saved persist error:',e);}
 
-  const _trySave=()=>{
+  const _trySave=(avatars=peerAvatars)=>{
     try{
       // Сначала маленькие настройки: если квота кончится на тяжёлой истории,
       // профиль/канал в профиле/приватность всё равно уже сохранены
@@ -1701,9 +1720,9 @@ function saveAll(){
       localStorage.setItem('sl_spk',JSON.stringify(selSpk));
       localStorage.setItem('sl_cam',JSON.stringify(selCam));
       // Тяжёлое — в конце
-      localStorage.setItem(p+'avs',JSON.stringify(peerAvatars));
-      localStorage.setItem(p+'grpH',JSON.stringify(go));
-      localStorage.setItem(p+'chats',JSON.stringify(co));
+      if(avatars)localStorage.setItem(p+'avs',JSON.stringify(avatars));
+      localStorage.setItem(p+'grpH',groupsJSON??JSON.stringify(go));
+      localStorage.setItem(p+'chats',chatsJSON??JSON.stringify(co));
       return true;
     }catch(e){
       if(e.name==='QuotaExceededError'||e.name==='NS_ERROR_DOM_QUOTA_REACHED')return false;
@@ -1717,12 +1736,12 @@ function saveAll(){
     for(const k of Object.keys(go))go[k]=(go[k]||[]).slice(-50);
     const trimmedAvs={};
     for(const[k,v]of Object.entries(peerAvatars)){if(v&&v.length<5000)trimmedAvs[k]=v;}
-    try{localStorage.setItem(p+'avs',JSON.stringify(trimmedAvs));}catch(e){}
-    if(!_trySave()){
+    chatsJSON=groupsJSON=undefined;
+    if(!_trySave(trimmedAvs)){
       console.error('LS quota emergency trim');
       try{localStorage.removeItem(p+'avs');}catch(e){}
       for(const k of Object.keys(co))co[k]=(co[k]||[]).slice(-20);
-      _trySave();
+      _trySave(null);
     }
   }
 }
@@ -1754,7 +1773,7 @@ async function _restoreChatsFromIdb(){
     merge(chatHist,bc);merge(grpHist,bg);
     if(changed){
       if(typeof rebuildSidebar==='function')rebuildSidebar();
-      if(typeof renderChat==='function'&&typeof activeChat!=='undefined'&&activeChat)renderChat(activeChat);
+      if(typeof _rcRefresh==='function'&&typeof activeChat!=='undefined'&&activeChat)_rcRefresh(activeChat);
     }
   }catch(e){console.warn('restore chats err',e);}
 }

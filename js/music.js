@@ -281,6 +281,7 @@ function _mmHook(){
   _pxAudio.addEventListener('ended',()=>{if(String(_pxAudioId).startsWith('mm_'))_mmStep(1);});
   ['play','pause','ended'].forEach(ev=>_pxAudio.addEventListener(ev,()=>{_mmBar();_mmPaintPlay();}));
   _pxAudio.addEventListener('timeupdate',_mmBarProg);
+  if(typeof _fadeBind==='function')_fadeBind(_pxAudio);
   if('mediaSession' in navigator){
     const ms=navigator.mediaSession,h=(a,f)=>{try{ms.setActionHandler(a,f);}catch(e){}};
     h('play',()=>_pxAudio?.play().catch(()=>{}));h('pause',()=>_pxAudio?.pause());
@@ -306,8 +307,14 @@ function _isl(){
   const on=_islTr&&_pxAudio&&String(_pxAudioId)===String(_islTr.id)&&(!_pxAudio.paused||_pxAudio.currentTime>0);
   let w=$('slIsl');
   if(_mobPl()&&!_mobChat()){if(w)w.remove();_mini(on);return;}   // телефон, список/настройки — плеер снизу над доком
-  if(_mobPl()&&on){const m=$('mmMini');if(m&&m.classList.contains('show')&&!m.classList.contains('suck')){m.classList.add('suck');document.body.classList.remove('mm-mini-on');setTimeout(()=>m.remove(),420);}}
-  $('mmMini')?.remove();
+  const m=$('mmMini');
+  document.body.classList.remove('mm-mini-on');
+  if(m&&on&&_mobPl()){
+    if(!m.classList.contains('suck')){
+      m.classList.add('suck');clearTimeout(m._t);
+      m._t=setTimeout(()=>m.remove(),420);
+    }
+  }else m?.remove();
   if(!on){if(w&&!w.classList.contains('bye')){w.classList.add('bye');clearTimeout(w._byeT);w._byeT=setTimeout(()=>{if(w.classList.contains('bye'))w.remove();},250);}return;}
   if(!w){w=document.createElement('div');w.id='slIsl';w.className='sl-isl';w.onclick=e=>{if(!_islOpen&&!e.target.closest('button,input')){_islOpen=true;_isl();}};document.body.appendChild(w);
     document.addEventListener('pointerdown',_islOutside,true);}
@@ -339,7 +346,7 @@ function _islProg(){
   _miniProg();_fpProg();_msPos();const d=_pxAudio.duration,t=_pxAudio.currentTime;
   const r=$('islR');if(r&&!r.matches(':active')&&isFinite(d)&&d)r.value=Math.round(t/d*1000);
   const a=$('islT');if(a)a.textContent=_rcFmt(t*1000);const b=$('islD');if(b)b.textContent=isFinite(d)?_rcFmt(d*1000):'';
-  const r2=$('islR');if(r2)r2.style.setProperty('--p',(r2.value/10)+'%');
+  if(r)r.style.setProperty('--p',(r.value/10)+'%');
 }
 function _islSeek(v){if(_pxAudio&&isFinite(_pxAudio.duration)){_pxAudio.currentTime=v/1000*_pxAudio.duration;_islProg();}}
 function _islToggle(){if(!_pxAudio)return;if(_pxAudio.paused)_pxAudio.play().catch(()=>{});else _pxAudio.pause();}
@@ -373,27 +380,6 @@ function _mmStop(){_islClose();}
   }catch(e){console.warn('[mm] sp',e);}
   return r;
 };}
-function _spMusic(){
-  const page=_spPush('Моя музыка',`<div class="mm-page">
-    <div class="mm-top">
-      <button class="wal-btn" onclick="_mmPick()">${_MM_ICO.plus} Добавить треки</button>
-      <button class="mm-ib mm-shuf${_mm.shuffle?' on':''}" onclick="_mmShufToggle()" title="Перемешивание">${_MM_ICO.shuffle}</button>
-    </div>
-    <div class="mm-say" id="mmSay" style="display:none"></div>
-    <input class="lm-inp mm-q" id="mmQ" placeholder="Поиск по моей музыке" oninput="_mm.q=this.value;_mmPaint()">
-    <div class="sp-card mm-pls" id="mmPls"></div>
-    <div class="mm-cloud" id="mmCloud"></div>
-    <div class="sp-card mm-list" id="mmList"><div class="px-empty">Загрузка…</div></div>
-    <div class="sp-hint">Треки хранятся на устройстве и в твоём облаке — появятся на всех твоих устройствах. В профиле для гостей играет отрывок из каталога, а полный трек можно переслать другу в чате.</div>
-    <div class="sp-sec mm-fam-h">Семейный доступ</div>
-    <div class="sp-card sp-pad" id="mmFam"><div class="px-empty">Загрузка…</div></div>
-    <div class="sp-hint">Близкие друзья (до 20 человек) могут слушать всю твою музыку целиком. Убрать друга можно в любой момент.</div>
-  </div>`);
-  _mm.q='';
-  _mmFamLoad();
-  _mmLoad(true).then(_mmPaint).catch(e=>{const l=$('mmList');if(l)l.innerHTML='<div class="px-empty">Не удалось открыть фонотеку</div>';});
-  return page;
-}
 function _mmSay(t){const e=$('mmSay');if(e){e.textContent=t;e.style.display=t?'':'none';}}
 function _mmFiltered(){
   const q=_mm.q.trim().toLowerCase();
@@ -501,7 +487,7 @@ async function _mmChatMeta(fdid,name){
   _mmMeta[fdid]=meta;return meta;
 }
 const _mmChatTr=(msg,meta)=>({id:'ct_'+msg.id,src:'file',url:'',title:meta.title,artist:meta.artist,cover:meta.cover,fdid:msg.fileDataId,name:msg.fileInfo.name});
-{const f=appendMsg;appendMsg=function(msg,container){
+{const f=_appendBubble;_appendBubble=function(msg,container){
   const r=f.apply(this,arguments);
   try{
     if(msg&&msg.fileInfo&&msg.fileDataId&&_mmAudioRe.test(msg.fileInfo.name||'')){
@@ -890,23 +876,6 @@ function _spMusicPl(id){
   _mmPlPagePaint(id);
   return page;
 }
-function _mmPlPagePaint(id){
-  const box=$('mmPlPage');if(!box||box.dataset.pl!==id)return;
-  const p=_mmPlById(id);if(!p){box.innerHTML='<div class="px-empty">Плейлист удалён</div>';return;}
-  const l=_mmPlItems(p);
-  box.innerHTML=`<div class="mm-pl-hero">${_mmPlCover(p,'mm-pl-big')}<div class="mm-pl-name">${esc(p.name)}</div><div class="mm-pl-sub">${l.length} ${_mmPlural(l.length)}</div></div>
-    <div class="mm-top"><button class="wal-btn" data-mmsrc="pl:${esc(id)}" onclick="_mmPlPlay('${esc(id)}')">${_MM_ICO.play} Слушать</button>
-      <button class="mm-ib mm-shuf${_mm.shuffle?' on':''}" onclick="_mmShufToggle()" title="Перемешивание">${_MM_ICO.shuffle}</button>
-      <button class="mm-ib" onclick="_mmPlMenu('${esc(id)}')" title="Ещё">${_MM_ICO.more}</button></div>
-    <button class="mm-fam-add" onclick="_mmPlPickTracks('${esc(id)}')">${_MM_ICO.plus} Добавить треки</button>
-    ${p.want&&p.want.length?`<button class="mm-fam-add" onclick="_mmPlRefill('${esc(id)}')">${_MM_ICO.plus} Дособрать из списка <span>ждут ${p.want.length}</span></button>`:''}
-    <div class="sp-card mm-list">${l.length?l.map(it=>`<div class="mm-tr${_pxAudioId==='mm_'+it.id?' cur':''}" data-mm="${esc(it.id)}" onclick="_mm.src='pl:${esc(id)}';_mmPlay('${esc(it.id)}',_mmPlItems(_mmPlById('${esc(id)}')).map(x=>x.id))">
-        ${it.coverUrl?`<img src="${esc(it.coverUrl)}" alt="" loading="lazy">`:`<span class="mm-cv-none">${_MM_ICO.note}</span>`}
-        <div class="mm-tr-t"><b>${esc(it.title)}</b><span>${esc(it.artist||'Неизвестный исполнитель')}${it.dur?' · '+_rcFmt(it.dur*1000):''}</span></div>
-        <button class="px-mini" title="Убрать из плейлиста" onclick="event.stopPropagation();_mmPlRemove('${esc(id)}','${esc(it.cid||it.id)}')">${_MM_ICO.x}</button></div>`).join('')
-      :'<div class="px-empty">Пусто. Добавляй треки через ⋮ → «Добавить в плейлист».</div>'}</div>`;
-  _mmPaintPlay();
-}
 function _mmPlPlay(id){_mmSrcPlay('pl:'+id,_mmPlItems(_mmPlById(id)||{}).map(x=>x.id));}
 function _mmPlRemove(id,t){
   const p=_mmPlById(id);if(!p)return;
@@ -1063,7 +1032,7 @@ function _msPos(force){
 }
 
 // ════════ Телефон: плеер снизу + полноэкранный плеер ════════
-const _mobPl=()=>matchMedia('(max-width:640px)').matches;
+const _mobPl=()=>_compactUI;
 const _FP_ICO={
   down:'<svg viewBox="0 0 24 24"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>',
   dl:'<svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>',
@@ -1078,51 +1047,21 @@ function _mini(on){
     m.innerHTML=`<div class="mm-mini-cv"></div><div class="mm-mini-t"><b></b><span></span></div>
       <button class="mm-mini-pp" onclick="event.stopPropagation();_islToggle()"></button><div class="mm-mini-prog"><i></i></div>`;
     m.onclick=()=>_fpOpen();document.body.appendChild(m);requestAnimationFrame(()=>m.classList.add('show'));}
-  clearTimeout(m._t);m.classList.add('show');
+  clearTimeout(m._t);m.classList.remove('suck');m.classList.add('show');
   const t=_islTr,pl=!_pxAudio.paused;
   if(m.dataset.id!==String(t.id)){m.dataset.id=String(t.id);
     m.querySelector('.mm-mini-cv').innerHTML=t.cover?`<img src="${esc(t.cover)}" alt="">`:`<span class="mm-cv-none">${_MM_ICO.note}</span>`;
     m.querySelector('b').textContent=t.title||'';m.querySelector('.mm-mini-t span').textContent=t.artist||'';}
   if(m.dataset.pl!==String(pl)){m.dataset.pl=String(pl);m.querySelector('.mm-mini-pp').innerHTML=pl?_MM_ICO.pause:_MM_ICO.play;}
-  _miniPos();_miniProg();
+  _miniProg();
   if($('mmFp'))_fpPaint();
 }
 function _miniProg(){const i=document.querySelector('#mmMini .mm-mini-prog i');if(i&&_pxAudio&&isFinite(_pxAudio.duration))i.style.transform='scaleX('+(_pxAudio.currentTime/_pxAudio.duration)+')';}
-// над полем ввода, если открыт чат
-function _miniPos(){
-  const m=$('mmMini');if(!m)return;
-  const r=document.querySelector('.inp-row');let b=12;
-  if(r&&r.offsetParent!==null){const rc=r.getBoundingClientRect();if(rc.top<innerHeight&&rc.bottom>0)b=Math.max(12,innerHeight-rc.top+8);}
-  const nv=document.querySelector('.mx-nav');if(nv&&nv.offsetParent!==null){const rc=nv.getBoundingClientRect();if(rc.top<innerHeight&&rc.bottom>0)b=Math.max(b,innerHeight-rc.top+8);}   // над навигацией музыки
-  const dk=document.getElementById('sDock');if(dk&&!dk.classList.contains('off')&&dk.offsetParent!==null)b=Math.max(b,88);
-  if(m._b!==b){m._b=b;m.style.bottom='calc('+b+'px + env(safe-area-inset-bottom))';}
-}
-setInterval(()=>{if($('mmMini'))_miniPos();},700);
+
 addEventListener('resize',()=>{if(!_islTr)return;_isl();});
 
 // ── полноэкранный плеер ──
 let _fpLyOn=false,_fpLines=null,_fpIdx=-2,_fpKey='';
-function _fpOpen(){
-  if($('mmFp')||!_islTr)return;
-  const w=document.createElement('div');w.id='mmFp';w.className='mm-fp';
-  w.innerHTML=`<div class="fp-bg" id="fpBg"></div>
-    <div class="fp-hd"><button class="fp-ib" onclick="_fpClose()" title="Свернуть">${_FP_ICO.down}</button><span>Сейчас играет</span><i></i></div>
-    <div class="fp-stage"><div class="fp-cover" id="fpCover"></div><div class="fp-ly" id="fpLy"></div></div>
-    <div class="fp-info"><b id="fpTitle"></b><span id="fpArtist"></span></div>
-    <div class="fp-prog"><input type="range" id="fpR" min="0" max="1000" value="0" oninput="_islSeek(this.value)"><div><span id="fpT">0:00</span><span id="fpD">0:00</span></div></div>
-    <div class="fp-ctl"><button onclick="_islStep(-1)">${_MM_ICO.prev}</button><button class="fp-pp" id="fpPP" onclick="_islToggle()"></button><button onclick="_islStep(1)">${_MM_ICO.next}</button></div>
-    <div class="fp-remix-row">
-      <button class="remix-chip${(window._mmRemixMode||'normal')==='normal'?' active':''}" data-mode="normal" onclick="_setAudioRemix('normal')">Обычный</button>
-      <button class="remix-chip${window._mmRemixMode==='speedup'?' active':''}" data-mode="speedup" onclick="_setAudioRemix('speedup')">Speed Up</button>
-      <button class="remix-chip${window._mmRemixMode==='slowed'?' active':''}" data-mode="slowed" onclick="_setAudioRemix('slowed')">Slowed + Reverb</button>
-    </div>
-    <div class="fp-row"><button class="fp-ib big" id="fpDl" onclick="_fpDl()"></button><button class="fp-ib big" id="fpLyB" onclick="_fpLyToggle()" title="Текст">${_MM_ICO.lyr}</button></div>`;
-  document.body.appendChild(w);
-  _fpLyOn=false;_fpKey='';_fpPaint();
-  $('mmMini')?.classList.add('hid');
-  requestAnimationFrame(()=>requestAnimationFrame(()=>w.classList.add('show')));
-  _fpSwipe(w);
-}
 function _fpClose(){
   const w=$('mmFp');if(!w)return;
   w.style.transform='';w.classList.remove('show');$('mmMini')?.classList.remove('hid');
@@ -1145,7 +1084,7 @@ function _fpPaint(){
     $('fpBg').style.background='';w.style.setProperty('--kara','#ffffff');
     $('fpBg').style.setProperty('--fp-cov',t.cover?'url("'+String(t.cover).replace(/"/g,'%22')+'")':'none');   // обложка размыто за стеклом кнопок
     if(t.cover)_covColor(t.cover).then(c=>{
-      if(_fpKey!==key||!c)return;const m=c.match(/hsl\((\d+) (\d+)%/);if(!m)return;const h=m[1],sa=Math.min(80,+m[2]);
+      if(_fpKey!==key||!c||!w.isConnected)return;const m=c.match(/hsl\((\d+) (\d+)%/);if(!m)return;const h=m[1],sa=Math.min(80,+m[2]);
       $('fpBg').style.background=`radial-gradient(120% 70% at 50% 18%,hsl(${h} ${sa}% 38%) 0%,hsl(${h} ${sa}% 20%) 45%,hsl(${h} ${Math.round(sa/2)}% 8%) 100%)`;
       w.style.setProperty('--kara',c);
     });
@@ -1188,7 +1127,7 @@ function _fpProg(){
   const w=$('mmFp');if(!w||!_pxAudio)return;const d=_pxAudio.duration,t=_pxAudio.currentTime;
   const r=$('fpR');if(r&&!r.matches(':active')&&isFinite(d)&&d){r.value=Math.round(t/d*1000);r.style.setProperty('--p',(r.value/10)+'%');}
   const a=$('fpT');if(a)a.textContent=_rcFmt(t*1000);const b=$('fpD');if(b)b.textContent=isFinite(d)?_rcFmt(d*1000):'';
-  if(_fpLyOn)_fpLyTick();
+  if(_fpLyOn){_fpLyTick();_fpLyLoop();}
 }
 // ── текст на месте обложки ──
 function _fpLyToggle(){
@@ -1206,26 +1145,51 @@ async function _fpLyLoad(){
   box.innerHTML='<div class="fp-ly-msg">Ищем текст…</div>';
   let hit;
   try{hit=await _lrcFind(t);}
-  catch(e){if(_fpKey===key&&$('fpLy')){box.innerHTML='<div class="fp-ly-msg">Не удалось загрузить текст<br><button type="button" onclick="_fpLyLoad()">Повторить</button></div>';_fpLines=null;}return;}
-  if(_fpKey!==key||!$('fpLy'))return;
+  catch(e){if(_fpKey===key&&box===$('fpLy')){box.innerHTML='<div class="fp-ly-msg">Не удалось загрузить текст<br><button type="button" onclick="_fpLyLoad()">Повторить</button></div>';_fpLines=null;}return;}
+  if(_fpKey!==key||box!==$('fpLy'))return;
   if(!hit){box.innerHTML='<div class="fp-ly-msg">Текст не найден<br><button type="button" onclick="_fpLyLoad()">Повторить</button></div>';_fpLines=[];return;}
   if(hit.syncedLyrics){_fpLines=_lrcParse(hit.syncedLyrics);
     box.innerHTML='<div class="fp-ly-pad"></div>'+_fpLines.map((l,i)=>`<div class="fp-kl${l.text?'':' gap'}" data-i="${i}" onclick="_fpLine(${i})">${l.text?_fpWords(l.text):'♪'}</div>`).join('')+'<div class="fp-ly-pad"></div>';}
   else{_fpLines=[];box.innerHTML=String(hit.plainLyrics||'').split('\n').map(l=>`<div class="fp-kl plain">${esc(l)||'&nbsp;'}</div>`).join('');}
-  _fpIdx=-2;_fpLyTick(true);
+  _fpIdx=-2;_fpLyTick(true);_fpLyLoop();
+}
+// Общая синхронизация окна караоке и плеера. При нормальном ходе песни
+// меняются только две строки. После перемотки позицию находим двоичным поиском.
+function _lyricFrame(box,lines,tl,previous,selector,follow,ratio,jump){
+  let state=box._lyrics;
+  if(!state||state.lines!==lines){
+    state=box._lyrics={lines,rows:box.querySelectorAll(selector),current:-1};
+    previous=-2;
+  }
+  const {rows}=state;
+  let i=state.current;
+  if((i>=0&&tl<lines[i].t)||(i+1<lines.length&&tl>=lines[i+1].t)){
+    let a=0,b=lines.length;
+    while(a<b){const mid=(a+b)>>>1;if(lines[mid].t<=tl)a=mid+1;else b=mid;}
+    i=a-1;
+  }
+  if(i!==previous){
+    const from=Math.max(0,Math.min(i,state.current)),to=Math.max(i,state.current);
+    for(let n=from;n<=to;n++){
+      const row=rows[n];if(!row)continue;
+      row.classList.toggle('past',n<i);
+      row.classList.toggle('cur',n===i);
+    }
+    state.current=i;
+    const target=rows[Math.max(i,0)];
+    if(follow&&target)box.scrollTo({top:target.offsetTop-box.clientHeight*ratio,behavior:jump?'instant':'smooth'});
+  }
+  if(i>=0&&rows[i])_kwFill(rows[i],lines,i,tl);
+  return i;
 }
 function _fpLyTick(jump){
-  const box=$('fpLy');if(!box||!_fpLines||!_fpLines.length||!_pxAudio)return;
-  const off=_fpOff();if(off==null)return;
-  const tl=_pxAudio.currentTime+off,L=_fpLines;let i=-1;
-  for(let k=0;k<L.length;k++){if(L[k].t<=tl)i=k;else break;}
-  if(i!==_fpIdx){
-    _fpIdx=i;
-    box.querySelectorAll('.fp-kl').forEach(el=>{const n=+el.dataset.i;el.classList.toggle('past',n<i);el.classList.toggle('cur',n===i);});
-    const cur=box.querySelector('.fp-kl.cur')||box.querySelector('.fp-kl');
-    if(cur&&!(box._u&&Date.now()-box._u<3000))box.scrollTo({top:cur.offsetTop-box.clientHeight*0.36,behavior:jump?'instant':'smooth'});
+  const box=$('fpLy');if(!box||!_fpLines?.length||!_pxAudio)return;
+  if(box._track!==_islTr||box._offset===undefined){
+    box._track=_islTr;box._offset=_fpOff();
   }
-  if(i>=0){const cur=box.querySelector('.fp-kl.cur');if(cur)_kwFill(cur,L,i,tl);}
+  if(box._offset==null)return;
+  _fpIdx=_lyricFrame(box,_fpLines,_pxAudio.currentTime+box._offset,_fpIdx,'.fp-kl',
+    !box._u||Date.now()-box._u>=3000,.36,jump);
 }
 // строка → слова (заливка идёт по словам, а не одним градиентом по блоку: иначе перенесённая строка
 // заливалась обеими половинами сразу и «обгоняла» пение)
@@ -1239,18 +1203,35 @@ function _fpWords(t){
 function _fpSungDur(text,gap){const n=String(text||'').replace(/\s+/g,'').length;return Math.max(.7,Math.min(gap*.92,n/13+.35));}
 // заливка текущей строки по словам (общая для полного плеера на телефоне и окна караоке на ПК)
 function _kwFill(cur,L,i,tl){
-  const nx=(L[i+1]?.t)??(L[i].t+4),dur=_fpSungDur(L[i].text,Math.max(.3,nx-L[i].t));
-  const p=Math.max(0,Math.min(1,(tl-L[i].t)/dur));
-  const ws=cur._kw||(cur._kw=[...cur.querySelectorAll('.kw')].map(e=>({e,n:e.textContent.length})));
-  const tot=ws.reduce((a,w)=>a+w.n,0)||1;let acc=0;const at=p*tot;
-  for(const w of ws){const q=Math.max(0,Math.min(1,(at-acc)/w.n));acc+=w.n;
-    const v=(q*100).toFixed(1)+'%';if(w.v!==v){w.v=v;w.e.style.setProperty('--wp',v);w.e.classList.toggle('done',q>=1);}}
+  let f=cur._fill;
+  if(!f){
+    const next=L[i+1]?.t??(L[i].t+4);
+    const duration=_fpSungDur(L[i].text,Math.max(.3,next-L[i].t));
+    const words=Array.from(cur.querySelectorAll('.kw'));
+    let total=0;
+    const starts=words.map(w=>{const x=total;total+=w.textContent.length;return x;});
+    starts.push(total);
+    f=cur._fill={words,starts,total,duration,last:-1};
+  }
+  const at=Math.max(0,Math.min(1,(tl-L[i].t)/f.duration))*f.total;
+  if(f.last===at)return;
+  const min=Math.min(at,f.last),max=Math.max(at,f.last);
+  for(let n=0;n<f.words.length;n++){
+    const a=f.starts[n],b=f.starts[n+1];
+    if(a>max)break;
+    if(b<min||a===b)continue;
+    const word=f.words[n],v=Math.round(Math.max(0,Math.min(1,(at-a)/(b-a)))*1000);
+    if(word._wp===v)continue;
+    word._wp=v;word.style.setProperty('--wp',v/10+'%');word.classList.toggle('done',v===1000);
+  }
+  f.last=at;
 }
 function _fpLine(i){
   if(!_fpLines||!_fpLines[i]||!_pxAudio)return;
   const off=_fpOff();
   if(off===0){_pxAudio.currentTime=_fpLines[i].t;}
   else{const t=_islTr;const v=_fpLines[i].t-_pxAudio.currentTime;try{localStorage.setItem('sl_kofs_'+(t.dz||t.id),v.toFixed(2));}catch(e){}}
+  const box=$('fpLy');if(box)box._offset=undefined;
   _fpIdx=-2;_fpLyTick();
 }
 document.addEventListener('touchmove',e=>{const b=e.target.closest&&e.target.closest('#fpLy');if(b)b._u=Date.now();},{passive:true});
@@ -1424,15 +1405,31 @@ function _npSayProg(){const n=_mm._npTodo||0,d=_mm._npDone||0;_mmSay(n&&d<n?'С�
 // текст в полноэкранном плеере обновляется каждый кадр — заливка строки плавная, строки не запаздывают
 let _fpRaf=0;
 function _fpLyLoop(){
-  cancelAnimationFrame(_fpRaf);
-  const step=()=>{if(!_fpLyOn||!$('mmFp'))return;try{_fpLyTick();}catch(e){}_fpRaf=requestAnimationFrame(step);};
+  if(_fpRaf||!_fpLyOn||!_fpLines?.length||!_pxAudio||_pxAudio.paused)return;
+  const step=()=>{
+    _fpRaf=0;
+    if(!_fpLyOn||!_fpLines?.length||!_pxAudio||_pxAudio.paused||!$('mmFp'))return;
+    _fpLyTick();
+    _fpRaf=requestAnimationFrame(step);
+  };
   _fpRaf=requestAnimationFrame(step);
 }
 
 // телефон: открыт ли чат (список спрятан)
 function _mobChat(){const sb=document.getElementById('sidebar');return !!sb&&!sb.classList.contains('open');}
 // переходы чат ↔ список: плеер сам переезжает (остров сверху / плеер снизу)
-setInterval(()=>{if(_mobPl()&&typeof _islTr!=='undefined'&&_islTr){const want=_mobChat()?'isl':'mini';if(window._mmWhere!==want){window._mmWhere=want;_isl();}}},300);
+{
+  const sidebar=$('sidebar'),mq=matchMedia('(max-width:640px)');
+  let last=mq.matches&&!_mobChat();
+  function movePlayer(){
+    const mini=mq.matches&&!_mobChat();
+    if(mini===last)return;
+    last=mini;
+    if(_islTr)_isl();
+  }
+  if(sidebar)new MutationObserver(movePlayer).observe(sidebar,{attributes:true,attributeFilter:['class']});
+  mq.addEventListener('change',movePlayer);
+}
 // после загрузки фонотеки — вычистить мусор из названий старых треков
 {const f=_mmLoad;let busy=false;_mmLoad=async function(){const r=await f.apply(this,arguments);
   if(!busy&&_mm.list.length){busy=true;try{await _mmCleanAll();}catch(e){}busy=false;}return r;};}

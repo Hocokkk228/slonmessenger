@@ -335,6 +335,7 @@ function setMyLabel(){
 }
 
 function updateProfileDisplay(){
+  window._dockSync?.();
   _updateStoryAvatar();
   const bg=BG_COLORS.find(b=>b.id===myProfileBg)||BG_COLORS[0];
   const bgEl=$('profHeroBg');if(bgEl)bgEl.style.background=bg.grad;
