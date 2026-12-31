@@ -1,13 +1,13 @@
 {
   "android": {
-    "version": "1.7.1",
-    "size": "69 МБ",
-    "url": "https://github.com/Hocokkk228/slonmessenger/releases/download/v1.7.1/SLON.apk",
-    "notes": "Быстрее открываются большие чаты. Новое стекло на панелях, живая капля на доке и новогодний снег. Исправлены подключение и обмен ключами личных сообщений."
+    "version": "1.7.2",
+    "size": "74 МБ",
+    "url": "https://github.com/Hocokkk228/slonmessenger/releases/download/v1.7.2/SLON.apk",
+    "notes": "Новое оформление SLON. 29 наборов и 32 рамки, включая «Доктора Бума», «Пленённые души», акулу, котика и открывающийся шлем. Примеряй и сочетай эффекты, плашки и обои чатов."
   },
   "windows": {
-    "version": "1.0.1",
-    "size": "84 МБ",
-    "url": "https://github.com/Hocokkk228/slonmessenger/releases/download/desktop-v1.0.1/SLON-Setup.exe"
+    "version": "1.0.2",
+    "size": "89 МБ",
+    "url": "https://github.com/Hocokkk228/slonmessenger/releases/download/desktop-v1.0.2/SLON-Setup.exe"
   }
 }

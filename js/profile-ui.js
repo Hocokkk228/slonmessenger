@@ -1,31 +1,52 @@
+// На старте не собираем сотни скрытых превью. Окно строится при открытии,
+// а при смене темы только меняется метка выбранной карточки.
+function _themeCurrentLabel(){
+  const id=LS.get('sl_theme','dark');
+  return id==='liketg'?'Классика':THEMES.find(t=>t.id===id)?.lbl||'Тёмная';
+}
 function buildThemeGrids(){
   const cur=LS.get('sl_theme','dark');
-  const hasPremium=!!myPremium;
-  [$('mainThemeGrid'),$('profThemeGrid'),$('themeOverlayGrid')].forEach(grid=>{
-    if(!grid)return;grid.innerHTML='';
-    // Бесплатные
-    const freeSection=document.createElement('div');
-    freeSection.innerHTML='<div class="tp-section-hdr free">БЕСПЛАТНЫЕ</div>';
-    const freeRow=document.createElement('div');freeRow.className='tp-grid';freeRow.style.marginBottom='14px';
-    THEMES.filter(t=>!t.premium).forEach(t=>{
-      const d=document.createElement('div');d.className='tp-opt'+(t.id===cur?' sel':'');
-      d.innerHTML=`<div class="tp-prev" style="background:${t.grad}"></div><div class="tp-lbl">${esc(t.lbl)}</div>`;
-      d.onclick=(e)=>setTheme(t.id,e);freeRow.appendChild(d);
-    });
-    freeSection.appendChild(freeRow);grid.appendChild(freeSection);
-    // Premium
-    const premSection=document.createElement('div');
-    premSection.innerHTML=`<div class="tp-section-hdr premium">${_tpStarSvg}<span>SLON PREMIUM</span></div>`;
-    const premRow=document.createElement('div');premRow.className='tp-grid';
-    THEMES.filter(t=>t.premium).forEach(t=>{
-      const locked=!hasPremium;
-      const d=document.createElement('div');d.className='tp-opt'+(t.id===cur?' sel':'')+(locked?' prem-locked':'');
-      d.innerHTML=`<div class="tp-prev" style="background:${t.grad}">${locked?`<div class="tp-lock-badge">${_tpLockSvg}</div>`:''}</div><div class="tp-lbl">${esc(t.lbl)}</div>`;
-      d.onclick=(e)=>hasPremium?setTheme(t.id,e):toast('Нужна подписка SLON PREMIUM');
-      premRow.appendChild(d);
-    });
-    premSection.appendChild(premRow);grid.appendChild(premSection);
-  });
+  if($('spCurrentTheme'))$('spCurrentTheme').textContent=_themeCurrentLabel();
+  const basic=['dark','light','liketg'];
+  const old=THEMES.find(t=>t.id===cur&&!t.look&&!basic.includes(t.id));
+  const signature=String(!!myPremium)+'/'+(old?.id||'');
+  for(const grid of [$('profThemeGrid'),$('themePanel')?.classList.contains('show')&&$('mainThemeGrid'),
+    $('themeOvOverlay')?.classList.contains('show')&&$('themeOverlayGrid')]){
+    if(!grid)continue;
+    if(grid.dataset.catalog!==signature){
+      const option=t=>{
+        const art=t.look;
+        const bg=art?_lookAssets(art):'--look-tone:var(--bg3);--look-light:var(--accent);';
+        const prev=art?`<img loading="lazy" decoding="async" alt="" src="${_lookImage(art.id,true)}">`:'';
+        const paid=t.premium&&!myPremium;
+        const name=t.id==='liketg'?'Классика':t.lbl;
+        return `<button type="button" class="tp-opt" data-palette="${t.id}" aria-pressed="false"
+          aria-label="${esc(name)}${paid?' · Premium':''}" style="${bg}">
+          <span class="tp-prev" style="background:${t.grad}">${prev}<i></i><i></i>
+          ${paid?'<span class="tp-lock-badge">'+_tpLockSvg+'</span>':''}</span>
+          <span class="tp-lbl">${esc(name)}</span></button>`;
+      };
+      const row=(items,cls='')=>'<div class="tp-grid '+cls+'">'+items.map(option).join('')+'</div>';
+      const skins=THEMES.filter(t=>t.look);
+      const defaults=basic.map(id=>THEMES.find(t=>t.id===id));
+      grid.innerHTML=row(old?[...defaults,old]:defaults,'tp-classics')+
+        '<div class="tp-section-hdr free">Коллекции</div>'+row(skins.filter(t=>!t.premium))+
+        '<div class="tp-section-hdr premium">'+_tpStarSvg+' SLON Premium</div>'+row(skins.filter(t=>t.premium));
+      grid.dataset.catalog=signature;
+      grid.onclick=e=>{
+        const button=e.target.closest('[data-palette]');
+        if(!button)return;
+        const theme=THEMES.find(t=>t.id===button.dataset.palette);
+        if(!theme)return;
+        if(theme.premium&&!myPremium)return toast('Для этой темы нужен SLON Premium');
+        setTheme(theme.id,e);
+      };
+    }
+    for(const node of grid.querySelectorAll('[data-palette]')){
+      const active=node.dataset.palette===cur;
+      node.classList.toggle('sel',active);node.setAttribute('aria-pressed',String(active));
+    }
+  }
 }
 
 window.addEventListener('pointerdown',e=>{
@@ -35,14 +56,21 @@ window.addEventListener('pointerdown',e=>{
 },{capture:true,passive:true});
 
 function applyTheme(t,save=true,ev=null){
-  const cur=document.body.getAttribute('data-theme')||LS.get('sl_theme','dark');
+  const skin=THEMES.find(theme=>theme.id===t)?.look;
+  const cur=document.body.dataset.skin?'skin_'+document.body.dataset.skin:document.body.dataset.theme;
+  if(!THEMES.some(theme=>theme.id===t))t='dark';
   const doApply=()=>{
-    document.body.setAttribute('data-theme',t);
-    if(save){LS.set('sl_theme',t);toast('Тема: '+(THEMES.find(x=>x.id===t)?.lbl||t));}
+    document.body.dataset.theme=skin?'dark':t;
+    if(skin){document.body.dataset.skin=skin.id;_lookStyles(document.body,skin);}
+    else if(document.body.dataset.skin){
+      delete document.body.dataset.skin;
+      for(const key of ['tone','light','accent'])document.body.style.removeProperty('--look-'+key);
+    }
+    if(save){LS.set('sl_theme',t);toast('Тема «'+_themeCurrentLabel()+'»');}
     buildThemeGrids();$('themePanel')?.classList.remove('show');
   };
 
-  if(!save||t===cur){
+  if(!save||t===cur||matchMedia('(prefers-reduced-motion: reduce)').matches||document.body.classList.contains('perf-noanim')){
     doApply();
     return;
   }
@@ -112,7 +140,7 @@ function applyTheme(t,save=true,ev=null){
 
 function setTheme(t,ev=null){applyTheme(t,true,ev);}
 
-function toggleThemePanel(){$('themePanel').classList.toggle('show');}
+function toggleThemePanel(){if($('themePanel').classList.toggle('show'))buildThemeGrids();}
 
 // Мой профиль теперь открывается панелью в сайдбаре (settings-panel.js),
 // открытый чат справа остаётся на месте
@@ -202,110 +230,10 @@ function closePeerProfile(){
 }
 
 function _applyChatWallpaper(){
-  const msgs=$('msgs');if(!msgs)return;
-  if(!myPremium||myChatWallpaper==='none'){
-    msgs.style.backgroundImage='';msgs.style.backgroundColor='';return;
-  }
-  const wp=CHAT_WALLPAPERS[myChatWallpaper];
-  if(!wp||!wp.path)return;
-  const theme=LS.get('sl_theme','dark');
-  const col=THEME_WALLPAPER_COLOR[theme]||'#3b82f6';
-  const path=WALLPAPER_PATHS[wp.path]||'';
-  if(!path)return;
-  // Создаём тайл 120×120 с 4 фигурами под разными углами — монохромные, одного цвета
-  const rotations=[[-15,20,20],[ 20,75,25],[ 5,25,75],[-25,72,72]];
-  let shapes='';
-  rotations.forEach(([deg,cx,cy])=>{
-    shapes+=`<g transform="translate(${cx},${cy}) rotate(${deg}) scale(0.7) translate(-12,-12)">
-      <path d="${path}" fill="${col}" opacity="0.18"/>
-    </g>`;
-  });
-  // Микро-текстура: сетка точек того же цвета
-  const dots=`<circle cx="0"  cy="0"  r="1" fill="${col}" opacity="0.08"/>
-              <circle cx="60" cy="0"  r="1" fill="${col}" opacity="0.08"/>
-              <circle cx="0"  cy="60" r="1" fill="${col}" opacity="0.08"/>
-              <circle cx="60" cy="60" r="1" fill="${col}" opacity="0.08"/>
-              <circle cx="30" cy="30" r="1" fill="${col}" opacity="0.08"/>`;
-  const svg=`<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'>${dots}${shapes}</svg>`;
-  const url=`url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-  msgs.style.backgroundImage=url;
-  msgs.style.backgroundSize='120px 120px';
-  msgs.style.backgroundColor='transparent';
+  if(typeof _lookPaintChat==='function')_lookPaintChat($('msgs'),myChatWallpaper);
 }
-
-function showWallpaperPicker(){
-  if(!myPremium){toast('Нужна подписка SLON PREMIUM');return;}
-  const opts=Object.entries(CHAT_WALLPAPERS).map(([id,w])=>
-    `<button class="admin-row${myChatWallpaper===id?' sel':''}" onclick="setChatWallpaper('${id}')">
-      <span style="font-size:22px">${w.emoji||''}</span> ${w.label}
-    </button>`
-  ).join('');
-  showModal(`<div class="m-title">Обои чата</div><div style="display:flex;flex-direction:column;gap:8px">${opts}</div>
-    <div class="m-btns"><button class="btn-cancel" onclick="closeModal()">Закрыть</button></div>`);
-}
-
-function setChatWallpaper(id){
-  myChatWallpaper=id;saveAll();closeModal();_applyChatWallpaper();toast('Обои установлены');
-}
-
-function showRgbProfilePicker(){
-  if(!myPremium){toast('Нужна подписка SLON PREMIUM');return;}
-  showModal(`
-    <div class="m-title">Цвет профиля</div>
-    <input type="color" id="rgbPicker" value="${myProfileBgColor||'#1d4ed8'}"
-      style="width:100%;height:60px;border:none;border-radius:12px;cursor:pointer;margin-bottom:8px">
-    <div id="rgbPreview" style="height:60px;border-radius:12px;margin-bottom:8px;background:${myProfileBgColor||'linear-gradient(135deg,#1d4ed8,#7c3aed)'}"></div>
-    <div class="admin-console-title" style="margin:8px 0 6px">Паттерн профиля</div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button class="admin-row${!myProfilePattern?' sel':''}" style="padding:8px 14px" onclick="setProfilePattern('')">Нет</button>
-      ${PREMIUM_BG_PATTERNS.map(p=>`<button class="admin-row${myProfilePattern===p.id?' sel':''}" style="padding:8px 14px" onclick="setProfilePattern('${p.id}')">${p.emoji} ${p.label}</button>`).join('')}
-    </div>
-    <div class="m-btns" style="margin-top:12px">
-      <button class="btn-cancel" onclick="closeModal()">Отмена</button>
-      <button class="btn-ok" onclick="applyRgbProfile()">Применить</button>
-    </div>
-  `);
-  $('rgbPicker').addEventListener('input',e=>{
-    $('rgbPreview').style.background=e.target.value;
-  });
-}
-
-function setProfilePattern(id){
-  myProfilePattern=id;
-  document.querySelectorAll('#modalBox .admin-row').forEach(b=>{
-    b.classList.toggle('sel',b.onclick?.toString().includes("'"+id+"'"));
-  });
-}
-
-function applyRgbProfile(){
-  myProfileBgColor=$('rgbPicker')?.value||'';
-  saveAll();closeModal();updateProfileDisplay();
-  _publishMyProfile();
-  toast('Цвет профиля обновлён');
-}
-
-// Значки узора кольцами вокруг аватарки: ближе — крупнее и заметнее, дальше — меньше и бледнее.
-// Слоник описан один раз (symbol) и расставлен ссылками <use>, фильтр — один на всю группу, результат кешируется.
-const _patMemo={};
-function _patRingsSvg(pat){
-  if(_patMemo[pat.id])return _patMemo[pat.id];
-  const el=pat.el&&typeof elSvgInner==='function';
-  const icon=(x,y,s,o)=>{
-    if(el)return `<use href='#pe' x='${(x-s/2).toFixed(1)}' y='${(y-s/2).toFixed(1)}' width='${s}' height='${s}' opacity='${o}'/>`;
-    if(pat.txt)return `<text x='${x.toFixed(1)}' y='${y.toFixed(1)}' text-anchor='middle' dominant-baseline='central' font-family='Arial Black,Arial,sans-serif' font-weight='900' font-size='${(pat.txt.length>2?s*.42:s*.9).toFixed(1)}' fill='#000' opacity='${o}'>${pat.txt}</text>`;
-    return `<text x='${x.toFixed(1)}' y='${y.toFixed(1)}' text-anchor='middle' dominant-baseline='central' font-size='${(s*.8).toFixed(1)}' opacity='${(o*.8).toFixed(2)}'>${pat.emoji}</text>`;
-  };
-  // [радиус, сколько, размер, прозрачность, поворот кольца]
-  const rings=[[84,6,26,.34,0],[128,10,22,.26,18],[178,14,19,.18,6],[232,18,16,.12,14],[290,22,14,.08,4]];
-  let g='';
-  for(const [r,n,sz,o,off] of rings)for(let i=0;i<n;i++){
-    const a=(i/n)*Math.PI*2+off*Math.PI/180;
-    g+=icon(320+Math.cos(a)*r*1.3,200+Math.sin(a)*r*.82,sz,o);
-  }
-  const defs=`<filter id='m'><feColorMatrix type='matrix' values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -.21 -.41 -.08 1 0'/></filter>`
-    +(el?elDefsStr().replace(/"/g,"'")+`<symbol id='pe' viewBox='0 0 64 64'>${elSvgInner(pat.el).replace(/"/g,"'")}</symbol>`:'');
-  return _patMemo[pat.id]=`<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='640' height='400' viewBox='0 0 640 400'><defs>${defs}</defs>${el?`<g filter='url(#m)'>${g}</g>`:g}</svg>`;
-}
+function showWallpaperPicker(){openMyProfilePanel();_spCustomize('chat');}
+function showRgbProfilePicker(){openMyProfilePanel();_spCustomize('color');}
 const _patUrlMemo={};
 function _getProfileBgStyle(bgId,bgColor,pattern){
   let baseGrad;
@@ -322,9 +250,9 @@ function _getProfileBgStyle(bgId,bgColor,pattern){
   }
   if(!pattern)return baseGrad;
   // Паттерн поверх
-  const pat=PREMIUM_BG_PATTERNS.find(p=>p.id===pattern);
+  const key=_lookPatternId(pattern),pat=PREMIUM_BG_PATTERNS.find(p=>p.id===key);
   if(!pat)return baseGrad;
-  const url=_patUrlMemo[pat.id]||(_patUrlMemo[pat.id]=`url("data:image/svg+xml,${encodeURIComponent(_patRingsSvg(pat))}")`);
+  const url=_patUrlMemo[pat.id]||(_patUrlMemo[pat.id]=`url("data:image/svg+xml,${encodeURIComponent(_lookPatternSvg(pat))}")`);
   // центр узора — центр аватарки (--avy задаёт шапка профиля)
   return url+' calc(50%) calc(var(--avy,110px) - 200px) / 640px 400px no-repeat, '+baseGrad;
 }
@@ -337,9 +265,9 @@ function setMyLabel(){
 function updateProfileDisplay(){
   window._dockSync?.();
   _updateStoryAvatar();
-  const bg=BG_COLORS.find(b=>b.id===myProfileBg)||BG_COLORS[0];
-  const bgEl=$('profHeroBg');if(bgEl)bgEl.style.background=bg.grad;
+  const bgEl=$('profHeroBg');if(bgEl)bgEl.style.background=_getProfileBgStyle(myProfileBg,myProfileBgColor,myProfilePattern);
   if(typeof _wallpaperApply==='function')_wallpaperApply($('profHeroWp'),myProfileWallpaper||'');
+  if(typeof _fxApply==='function')_fxApply($('profHeroWp')?.parentElement,myAvFrame);
   const avEl=$('profAvEl');
   if(avEl){
     avEl.innerHTML='';
@@ -347,12 +275,6 @@ function updateProfileDisplay(){
     else avEl.innerHTML=_avHtml(myUsername,(typeof _myFullName==='function'?_myFullName().trim():'')||myNick||myUsername);
   }
   if(typeof _avFrameApply==='function')_avFrameApply(avEl,myAvFrame||'');
-  const nameEl=$('profNameEl');
-  if(nameEl){
-    nameEl.innerHTML='';
-    nameEl.textContent=myNick||('@'+myUsername);
-    if(hasElephantBadge)nameEl.appendChild(_badgeEl('slon'));
-  }
   const bioEl=$('profBioEl');
   if(bioEl){bioEl.textContent=myBio||'';bioEl.style.display=myBio?'':'none';}
   const pill=$('profIdPill');if(pill)pill.textContent='@'+myUsername;
@@ -363,14 +285,6 @@ function updateProfileDisplay(){
   // Консоль администратора — только для admins
   const adminRow=$('adminConsoleRow');
   if(adminRow)adminRow.style.display=CHANNEL_ADMINS.has(myUsername)?'':'none';
-  // Hero bg — с поддержкой premium паттерна и RGB
-  const bgStyle2=_getProfileBgStyle(myProfileBg,myProfileBgColor,myProfilePattern);
-  const bgEl2=$('profHeroBg');if(bgEl2)bgEl2.style.background=bgStyle2;
-  const hbg=$('profHero2');
-  if(hbg){const bgEl3=hbg.querySelector('.prof-hero2-bg');if(bgEl3)bgEl3.style.background=bgStyle2;}
-  // Avatar
-  const av2=$('profAvEl');
-  if(av2){av2.innerHTML='';if(myAvatar){const i=document.createElement('img');i.src=myAvatar;av2.appendChild(i);}else{av2.innerHTML='<svg viewBox="0 0 24 24"><path d="M12 12c2.7 0 4.8-2.1 4.8-4.8S14.7 2.4 12 2.4 7.2 4.5 7.2 7.2 9.3 12 12 12zm0 2.4c-3.2 0-9.6 1.6-9.6 4.8v2.4h19.2v-2.4c0-3.2-6.4-4.8-9.6-4.8z"/></svg>';}}
   const remRow=$('removeAvRow');if(remRow)remRow.style.display=myAvatar?'':'none';
   // Имя + бейджи
   const nameEl2=$('profNameEl');
@@ -389,24 +303,10 @@ function updateProfileDisplay(){
   // Bottom nav avatar
   const bnAv=$('bnProfAv');
   if(bnAv){bnAv.innerHTML='';if(myAvatar){const i=document.createElement('img');i.src=myAvatar;bnAv.appendChild(i);}else bnAv.innerHTML=_avHtml(myUsername,(typeof _myFullName==='function'?_myFullName().trim():'')||myNick||myUsername);}
-  // Profile colors / premium picker
   const pc=$('profColors');
   if(pc){
-    pc.innerHTML='';
-    if(myPremium){
-      const rgbBtn=document.createElement('div');
-      rgbBtn.className='prof-color';rgbBtn.style.cssText='background:conic-gradient(red,yellow,green,cyan,blue,magenta,red);cursor:pointer';
-      rgbBtn.title='RGB цвет (Premium)';rgbBtn.onclick=()=>showRgbProfilePicker();pc.appendChild(rgbBtn);
-      const wallBtn=document.createElement('div');
-      wallBtn.className='prof-color';
-      wallBtn.style.cssText='background:var(--bg3);display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--text2)';
-      wallBtn.innerHTML=_ico('image');wallBtn.title='Обои чата';wallBtn.onclick=()=>showWallpaperPicker();pc.appendChild(wallBtn);
-    }else{
-      const lockEl=document.createElement('div');
-      lockEl.style.cssText='font-size:12px;color:var(--text2);display:flex;align-items:center;gap:6px;padding:4px 0';
-      lockEl.innerHTML=_ico('lock')+' Кастомизация профиля — <b style="color:#fbbf24">SLON Premium</b>';
-      pc.appendChild(lockEl);
-    }
+    pc.innerHTML='<button class="btn-ok" type="button">Оформление профиля</button>';
+    pc.firstElementChild.onclick=()=>{openMyProfilePanel();_spCustomize();};
   }
   const bv2=$('profBioVal2');if(bv2)bv2.textContent=myBio||'Добавить описание…';
   setMyLabel();
@@ -501,9 +401,9 @@ function _updateHbProfileRow(){
 }
 
 function openThemeOverlay(){
-  buildThemeGrids();
   $('themeOvBackdrop').classList.add('show');
   $('themeOvOverlay').classList.add('show');
+  buildThemeGrids();
 }
 
 function closeThemeOverlay(){

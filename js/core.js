@@ -95,47 +95,10 @@ const THEMES=[
   {id:'interstellar', lbl:'Интерстеллар', grad:'linear-gradient(135deg,#000205,#d9a34a)', premium:true},
   {id:'barbie', lbl:'Барби', grad:'linear-gradient(135deg,#fff0f6,#ff2e93)', premium:true},
 ];
-const THEME_EMOJIS={liketg:'✈️',dark:'🌙',light:'☀️',pink:'🌸',purple:'💜',ocean:'🌊',galaxy:'🌌',green:'🌿',sunset:'🌅',autumn:'🍂',midnight:'🖤',cherry:'🍒',arctic:'🧊',volcano:'🌋',emerald:'💎',neon:'💚',['rose-gold']:'🌹',['deep-space']:'🚀',golden:'✨',lavender:'💜',dune:'🏜️',gryffindor:'🦁',slytherin:'🐍',pandora:'🧝',bladerunner:'🌆',joker:'🃏',interstellar:'🚀',barbie:'💖'};
 
-// Emoji-паттерны для чата (обои)
-// SVG пути для монохромных значков обоев (простые геометрические)
-const WALLPAPER_PATHS={
-  elephant:'M12 3c-1.1 0-2 .4-2.7 1-.7-.3-1.5-.5-2.3-.5C4.7 3.5 3 5.2 3 7.3c0 1 .4 2 1 2.7C3.4 10.6 3 11.4 3 12.3c0 1.5.8 2.8 2 3.5V17c0 1.1.9 2 2 2h1v2h2v-2h4v2h2v-2h1c1.1 0 2-.9 2-2v-1.2c1.2-.7 2-2 2-3.5 0-.9-.4-1.7-1-2.3.6-.7 1-1.7 1-2.7C21 5.2 19.3 3.5 17 3.5c-.8 0-1.6.2-2.3.5C14 3.4 13.1 3 12 3z',
-  hippo:'M12 2C8 2 5 5 5 9v1H4c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h1v1c0 2.2 1.8 4 4 4h6c2.2 0 4-1.8 4-4v-1h1c1.1 0 2-.9 2-2v-2c0-1.1-.9-2-2-2h-1V9c0-4-3-7-7-7zm-2 9a1 1 0 110 2 1 1 0 010-2zm4 0a1 1 0 110 2 1 1 0 010-2z',
-  giraffe:'M11 2v4.5L9.5 8C8.6 8.8 8 10 8 11.3V22h2v-6h4v6h2V11.3c0-1.3-.6-2.5-1.5-3.3L13 6.5V2h-2zM10 4h1V2h-1v2zm3 0h-1V2h1v2z',
-  eagle:'M12 2L8 6H5l-3 4 4 1-1 3 4-2v2l-3 4h4l3-4 1 2 1-2 3 4h4l-3-4v-2l4 2-1-3 4-1-3-4h-3L12 2zm0 3l2.5 2.5h-5L12 5z',
-};
-
-const CHAT_WALLPAPERS={
-  none:     {label:'Нет',      path:''},
-  elephant: {label:'Слон',     path:'elephant'},
-  hippo:    {label:'Бегемот',  path:'hippo'},
-  giraffe:  {label:'Жираф',    path:'giraffe'},
-  eagle:    {label:'Орёл',     path:'eagle'},
-};
-
-// Цвет узора для каждой темы — контрастный, сочетающийся
-const THEME_WALLPAPER_COLOR={
-  dark:'#3b82f6',light:'#1d4ed8',
-  pink:'#db2777',purple:'#7c3aed',
-  ocean:'#0284c7',galaxy:'#6366f1',
-  green:'#16a34a',sunset:'#ea580c',
-  autumn:'#b45309',midnight:'#2563eb',
-  cherry:'#be123c',arctic:'#0369a1',
-  volcano:'#c2410c',emerald:'#059669',
-  neon:'#16a34a','rose-gold':'#9f1239',
-  'deep-space':'#4f46e5',golden:'#92400e',
-  lavender:'#6d28d9',
-  dune:'#c9772a',gryffindor:'#d3222a',slytherin:'#9fb0b6',pandora:'#a56bff',bladerunner:'#22d3ee',joker:'#b06bff',interstellar:'#6a8bb0',barbie:'#ff7ac0',
-};
-
-// Premium profile backgrounds — включают RGB и паттерны
-const PREMIUM_BG_PATTERNS=[
-  {id:'pat_elephant',emoji:'🐘',label:'Слоны'},
-  {id:'pat_hippo',   emoji:'🦛',label:'Бегемоты'},
-  {id:'pat_giraffe', emoji:'🦒',label:'Жирафы'},
-  {id:'pat_eagle',   emoji:'🦅',label:'Орлы'},
-];
+// Каталоги заполняются после загрузки иллюстраций оформления.
+const CHAT_WALLPAPERS={none:{label:'Без обоев'}};
+const PREMIUM_BG_PATTERNS=[];
 
 const _tpLockSvg='<svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>';
 const _tpStarSvg='<svg viewBox="0 0 24 24" style="fill:#fbbf24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>';
@@ -284,7 +247,7 @@ let myProfileBgColor='';
 let myProfilePattern='';
 let myAvFrame='';           // рамка/эффект аватара (id из AV_FRAMES)
 let myProfileWallpaper='';  // обои профиля — большой анимированный баннер за аватаркой (id из PROFILE_WALLPAPERS)
-let myProfileTheme='';      // тема окна профиля (id из THEMES) — другие видят профиль в ней
+let myProfileTheme='';      // палитра окна профиля (LOOKS или прежняя тема) — другие видят профиль в ней
 let myChatWallpaper='none';
 let peerProfileBgColors={}; // pid->rgbColor
 let peerProfilePatterns={}; // pid->patternId

@@ -530,12 +530,6 @@ if(typeof _spRender==='function'){
   };
 }
 
-// ── Кастомные реакции — ещё и узоры на фон профиля (без белой подложки) ──
-for(const [k,c] of Object.entries(RX_CUSTOM)){
-  const id='pat_'+k.replace(':','_');
-  if(!PREMIUM_BG_PATTERNS.some(p=>p.id===id))PREMIUM_BG_PATTERNS.push({id,emoji:rxHtml(k),label:c.el?'Слоник: '+c.label:c.label,txt:c.txt,el:c.el});
-}
-
 // прогрев в простое: разбор эмодзи и HTML разделов готовы до первого открытия панели
 setTimeout(()=>{
   const idle=window.requestIdleCallback||(f=>setTimeout(f,50));

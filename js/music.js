@@ -640,7 +640,6 @@ function _plPush(){
   clearTimeout(_plT);
   _plT=setTimeout(()=>{if(typeof _apiToken==='function'&&_apiToken())api('/plist',{list:_plStrip(_pxMe().playlist||[])}).catch(()=>{});},800);
 }
-{const f=_spSaveCustom;_spSaveCustom=function(){const r=f.apply(this,arguments);_plPush();return r;};}
 
 // ── в редакторе профиля: «Из моей музыки» и импорт списком ──
 {const f=_pxEditHtml;_pxEditHtml=function(){

@@ -1,7 +1,7 @@
 {
   "name": "slon-desktop",
   "productName": "SLON",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "SLON — мессенджер для Windows",
   "main": "main.js",
   "author": "SLON",

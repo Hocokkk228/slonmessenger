@@ -14,7 +14,8 @@
   var done=false;
   function show(html,base){
     if(done)return;done=true;clearTimeout(t);
-    if(base)html=html.replace(/<head([^>]*)>/i,'<head$1><base href="'+base+'">');
+    // Удалённая страница, как и офлайн-копия с blob-стилями, берёт арт из APK.
+    if(base)html=html.replace(/<head([^>]*)>/i,'<head$1><base href="'+base+'"><meta name="slon-art" content="1">');
     document.open();document.write(html);document.close();
   }
   function builtin(){

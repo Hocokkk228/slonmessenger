@@ -359,6 +359,7 @@ function addSbItem(pid){
       </div>
     </div>`;
   $('sbList').appendChild(d);
+  _npPaint(pid);
 }
 
 function addSbGroup(gid){
@@ -388,6 +389,7 @@ function setSbStatus(pid,ok){
 }
 
 function updateSbName(pid){
+  _npPaint(pid);
   const badge=peerElephantBadges[pid]?_badge('slon'):'';
   const name=(peerNames[pid]||('@'+pid));
   const el=$('sbn-'+pid);if(el)el.innerHTML=esc(name.slice(0,20))+badge;

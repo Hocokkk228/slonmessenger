@@ -1,421 +1,504 @@
-// ════════════════════════════════════════
-// ── КАСТОМИЗАЦИЯ: рамки и эффекты аватара ──
-// Синхронизируется как поле avFrame профиля (см. _myHelloFor / _myPublicProfile).
-// Применяется к аватаркам профиля: своей (spAv) и собеседника (peerProfAv).
-// ════════════════════════════════════════
-const AV_FRAMES=[
-  {id:'',         name:'Без рамки',          prem:false, kind:'none'},
-  {id:'cobweb',   name:'Паутина',            prem:true,  kind:'fx'},
-  {id:'blood',    name:'Кровь',              prem:true,  kind:'fx'},
-  {id:'ironman',  name:'Железный человек',   prem:true,  kind:'fx'},
-  {id:'catears',  name:'Кошачьи ушки',       prem:false, kind:'fx'},
-  {id:'wings',    name:'Крылья',             prem:true,  kind:'fx'},
-  {id:'shark',    name:'Акульи челюсти',     prem:true,  kind:'fx'},
+// Набор задаёт пять независимых деталей. Личные данные не входят в комплект.
+// [код, название, тон, свет, акцент, мотив, коллекция, Premium]
+const LOOKS=[
+  ["souls","Пленённые души","111113","bbc3cc","767985","ghost","dark",false],
+  ["boom","Доктор Бум","071e10","9efa6d","22b741","medal","dark",false],
+  ["doom","Доктор Дум","082415","84ff35","20bf36","chip","dark",true],
+  ["raven","Фиолетовый шторм","211343","d3a1ff","8555df","feather","space",false],
+  ["leopard","Снежный барс","1b2837","cdf6ff","8baeca","diamond","nature",true],
+  ["eclipse","Кровавая луна","2a080d","ff704e","c7252b","bat","dark",true],
+  ["koi","Карпы кои","083347","ffd996","f8845c","wave","nature",false],
+  ["bloom","Цветение","462038","ffc1db","de75ac","petal","nature",false],
+  ["megalodon","Мегалодон","062338","7fe8ff","3785da","foam","nature",true],
+  ["mercury","Жидкий хром","181b22","ecf4ff","97acd5","blade","street",false],
+  ["amber","Дикий мёд","3f2709","ffe282","e39927","honey","nature",true],
+  ["neoncity","Ночной город","141b42","53e8ff","f457ff","glitch","street",true],
+  ["velvet","Чёрная роза","360911","ff7488","b92e56","rose","dark",true],
+  ["seraph","Серафим","2c3041","fff1c8","d0b188","plume","space",true],
+  ["flame","Адское пламя","301405","ffca55","f24910","ember","dark",true],
+  ["mallow","Лавандовый сон","39264f","facaff","c0a1ff","heart","soft",false],
+  ["jelly","Биолюминесценция","042d3a","77fff0","309bdf","bubble","nature",true],
+  ["wyrm","Обсидиановый дракон","0a262a","47f4e3","408691","scale","dark",true],
+  ["kitsune","Кицунэ","381116","ff8661","f8ce81","rune","dark",true],
+  ["prism","Призма","292457","c7a6ff","7cebff","wing","soft",true],
+  ["widow","Чёрная вдова","200f1c","ff5678","aaafc5","web","dark",true],
+  ["grove","Светлячки","0f311b","dbfa73","5ad28c","leaf","nature",false],
+  ["crescent","Лунная колыбель","101d45","ffd58a","8d9dff","star","space",true],
+  ["vinyl","Винил","28153f","f583ff","8853f3","sound","street",true],
+  ["ice","Ледник","113353","affaff","5eb1ff","crystal","nature",true],
+  ["fox","Рыжая осень","3c1f11","ffb971","e8763c","maple","soft",true],
+  ["paint","Граффити","2b1d3c","ffdf54","ff51b2","spray","street",false],
+  ["crane","Красное солнце","35252b","ffe8c9","da5747","ink","soft",true],
+  ["chrono","Часовщик","302515","ffd697","b38542","gear","space",true]
+].map(([id,name,tone,light,accent,motif,group,prem])=>({
+  id,name,tone:'#'+tone,light:'#'+light,accent:'#'+accent,motif,group,prem
+}));
+const LOOK_MAP=new Map(LOOKS.map(p=>[p.id,p]));
+const LOOK_SPECIAL=[
+  {id:'jaws',name:'Акульи челюсти',tone:'#152542',light:'#b8eeff',accent:'#498dec',prem:false},
+  {id:'tabby',name:'Голодный котик',tone:'#3d2318',light:'#ffe5ae',accent:'#e19445',prem:false},
+  {id:'iron',name:'Железный человек',tone:'#451015',light:'#ffdd97',accent:'#ba3826',prem:false}
 ];
+const AV_FRAMES=[{id:'',name:'Без рамки'},...LOOK_SPECIAL,...LOOKS];
 const AV_FRAME_MAP=Object.fromEntries(AV_FRAMES.map(f=>[f.id,f]));
-// Цветная «шапка» карточки в сетке выбора — как в референсе (розовая карточка «Мяу-мяу» и т.д.)
-const AV_FRAME_CARD_BG={
-  cobweb:'linear-gradient(160deg,#3a3a42,#101012)',
-  blood:'linear-gradient(160deg,#7a1620,#1a0508)',
-  ironman:'linear-gradient(160deg,#e8352b,#3a0d08)',
-  catears:'linear-gradient(160deg,#ffd66b,#ff9dc0)',
-  wings:'linear-gradient(160deg,#d8c9ff,#5a3fc0)',
-  shark:'linear-gradient(160deg,#1e5a78,#03121c)',
+const PROFILE_WALLPAPERS=[{id:'',name:'Без обоев'},...LOOKS];
+const PROFILE_FX=[{id:'',name:'Без эффекта'},...LOOKS];
+const NAME_PLATES=[{id:'',name:'Без плашки'},...LOOKS];
+const LOOK_FIT={
+  boom:[177,176,124],
+  doom:[175,167,107],
+  raven:[176,178,123],
+  leopard:[168,157,118],
+  souls:[169,162,113],
+  eclipse:[179,188,109],
+  koi:[164,173,104],
+  bloom:[175,164,117],
+  megalodon:[164,165,109],
+  mercury:[180,176,111],
+  amber:[170,172,110],
+  neoncity:[177,155,108],
+  velvet:[168,159,115],
+  seraph:[178,167,107],
+  flame:[175,168,108],
+  mallow:[176,187,103],
+  jelly:[165,178,108],
+  wyrm:[170,181,108],
+  kitsune:[162,177,109],
+  prism:[181,178,118],
+  widow:[157,159,101],
+  grove:[177,157,98],
+  crescent:[170,163,103],
+  vinyl:[175,160,103],
+  ice:[177,158,106],
+  fox:[174,181,106],
+  paint:[175,178,108],
+  crane:[177,170,117],
+  chrono:[174,191,116],
+  jaws:[181,184,105],
+  iron:[177,184,99],
+  tabby:[177,179,113],
 };
-const AV_CONTOUR_DEFAULT='#3390ec';
-// avFrame может нести цвет для контура: "contour|#ff0000"
-function _avFrameParse(val){const [id,color]=String(val||'').split('|');return {id:id||'',color:color||''};}
-
-// Внутренняя разметка эффекта (для ring-рамок пусто — они рисуются через CSS)
-function _avFrameInner(id){
-  switch(id){
-    case 'blood':  return '<i></i><i></i>'; // 2 капли стекают в левом нижнем углу
-    case 'catears':return '<i class="ring"></i><i class="l"></i><i class="r"></i><i class="nose">🐾</i>';
-    case 'wings':  return '<i class="l"></i><i class="r"></i>';
-    case 'shark':{
-      // Пасть акулы ВОКРУГ аватарки: лицо видно в середине, зубы по кругу
-      // сверху и снизу смотрят внутрь, снаружи — кольцо акульей кожи с глазами.
-      // Координаты 0..100 = сама аватарка, кольцо выходит за её край.
-      const P=(r,a)=>{const t=a*Math.PI/180;return (50+r*Math.cos(t)).toFixed(2)+','+(50+r*Math.sin(t)).toFixed(2);};
-      const teeth=(from,to,n,len)=>{let d='';const st=(to-from)/n;
-        for(let i=0;i<n;i++){const a0=from+i*st;d+=`M${P(49,a0)}L${P(49-len,a0+st/2)}L${P(49,a0+st)}Z`;}
-        return d;};
-      const circ=r=>`M${50-r},50A${r},${r} 0 1,0 ${50+r},50A${r},${r} 0 1,0 ${50-r},50Z`;
-      return `<svg class="avf-shark-svg" viewBox="-15 -15 130 130" aria-hidden="true">
-        <defs><linearGradient id="avfSharkSkin" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stop-color="#4f7390"/><stop offset=".55" stop-color="#7f9db3"/><stop offset="1" stop-color="#dfe8ee"/>
-        </linearGradient></defs>
-        <path fill="url(#avfSharkSkin)" fill-rule="evenodd" d="${circ(62)}${circ(49)}"/>
-        <circle cx="50" cy="50" r="49.5" fill="none" stroke="#9e2233" stroke-width="3"/>
-        <g class="sh-up"><path fill="#f7f6f0" stroke="#c9c6b8" stroke-width=".6" d="${teeth(200,340,8,15)}"/></g>
-        <g class="sh-lo"><path fill="#f7f6f0" stroke="#c9c6b8" stroke-width=".6" d="${teeth(25,155,7,12)}"/></g>
-        <circle cx="${(50+56*Math.cos(197*Math.PI/180)).toFixed(1)}" cy="${(50+56*Math.sin(197*Math.PI/180)).toFixed(1)}" r="3" fill="#0b0d10"/>
-        <circle cx="${(50+56*Math.cos(343*Math.PI/180)).toFixed(1)}" cy="${(50+56*Math.sin(343*Math.PI/180)).toFixed(1)}" r="3" fill="#0b0d10"/>
-      </svg>`;
+// У старых клиентов остаются корректные значения в хранилище. Преобразуем
+// только для вывода и нового черновика, без фоновых записей в аккаунты.
+const LOOK_OLD={
+  shark:'jaws',ironman:'iron',cat:'tabby',cathood:'tabby',cutecat:'tabby',catears:'leopard',
+  nerd:'mercury',soulfire:'flame',cobweb:'widow',blood:'eclipse',inkburst:'paint',venom:'wyrm',
+  cloudmoon:'crescent',bubble:'jelly',sakura:'bloom',bunny:'mallow',heartsparkle:'prism',angelic:'seraph',
+  wings:'seraph',contour:'mercury',hw_graveyard:'eclipse',hw_bloodmoon:'eclipse',
+  spider:'widow',shards:'prism',frost:'ice',symbiote:'wyrm',hw_web:'widow',hw_graves:'eclipse',
+  hw_mist:'raven',hw_moon:'crescent',web:'widow',hw_groundfog:'raven',hw_leaves:'fox',
+  hw_blood:'velvet',skull:'souls',stars:'crescent',hw_moonbats:'crescent',hw_webs:'widow',
+  elephant:'grove',hippo:'koi',giraffe:'amber',eagle:'seraph'
+};
+function _lookId(id,frame=false){
+  if(typeof id!=='string')return '';
+  const key=Object.hasOwn(LOOK_OLD,id)?LOOK_OLD[id]:id;
+  return (frame?Object.hasOwn(AV_FRAME_MAP,key):LOOK_MAP.has(key))?key:'';
+}
+function _avFrameParse(val){
+  const [id,,fx,np]=String(val||'').split('|');
+  return {id:_lookId(id,true),color:'',fx:_lookId(fx),np:_lookId(np)};
+}
+function _cosJoin(o){return [o.id,'',o.fx,o.np].join('|').replace(/\|+$/,'');}
+function _cosDraft(){return _avFrameParse(_spDraft?_spDraft.avFrame:myAvFrame);}
+function _lookAssets(p){
+  return '--look-tone:'+p.tone+';--look-light:'+p.light+';--look-accent:'+p.accent+';';
+}
+const LOOK_DIR=(document.querySelector('meta[name="slon-art"][content="1"]')?
+  location.origin+'/':'')+'img/styles/';
+function _lookImage(id,small=false){
+  return LOOK_DIR+id+(small?'-sm':'')+'.webp';
+}
+function _lookFrame(id){return LOOK_DIR+id+'-frame.webp';}
+function _lookStyles(el,p){
+  for(const key of ['tone','light','accent'])el.style.setProperty('--look-'+key,p[key]);
+}
+// Локальные движения на ободке. Координаты относятся к текстуре, а не
+// к окну браузера, поэтому их не нужно пересчитывать после поворота экрана.
+const LOOK_DETAILS={
+  doom:'energy',raven:'stars',leopard:'snow',souls:'mist',
+  eclipse:'bats',koi:'bubbles',bloom:'petals',megalodon:'bubbles',
+  mercury:'glint',amber:'honey',neoncity:'pixels',velvet:'petals',
+  seraph:'halo',flame:'energy',mallow:'hearts',jelly:'bubbles',
+  wyrm:'gaze',kitsune:'lights',prism:'stars',widow:'drop',grove:'lights',
+  crescent:'stars',vinyl:'vinyl',ice:'snow',fox:'petals',paint:'pixels',crane:'cloud',chrono:'cogs'
+};
+// Собираем точки в три небольшие текстуры. Двигаются только группы целиком.
+const _boomLayers=new Map();
+function _boomSparks(ring){
+  if(_boomLayers.has(ring))return _boomLayers.get(ring);
+  const colors=['#73fa22','#22c40d','#67ff32','#031c05','#f0ffce','#1e9708','#0c4e02'];
+  let html='';
+  for(let j=0;j<3;j++){
+    let dots='';
+    for(let i=0;i<24;i++){
+      const n=i*3+j,theta=(168+((n*91)%204))*Math.PI/180,r=33+(n*17%11);
+      const x=ring?50+Math.cos(theta)*r:19+(n*73%81);
+      const y=ring?48+Math.sin(theta)*r:8+(n*47%85);
+      dots+='<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="'+(.42+(n*37%13)*.075).toFixed(2)+'" fill="'+colors[n%colors.length]+'"/>';
     }
-    case 'cobweb': // классическая угловая паутина: радиальные нити + дуги
-      return `<svg class="avf-web tl" viewBox="0 0 100 100" aria-hidden="true">
-          <g fill="none" stroke="#e8ecf2" stroke-width="1.1" stroke-linecap="round">
-            <path d="M0 0 L60 0 M0 0 L46 20 M0 0 L30 30 M0 0 L20 46 M0 0 L0 60"/>
-            <path d="M52 0 Q30 10 0 52"/><path d="M40 0 Q24 8 0 40"/>
-            <path d="M28 0 Q16 6 0 28"/><path d="M16 0 Q9 4 0 16"/>
-          </g></svg>
-        <svg class="avf-web br" viewBox="0 0 100 100" aria-hidden="true">
-          <g fill="none" stroke="#e8ecf2" stroke-width="1.1" stroke-linecap="round" opacity=".85">
-            <path d="M100 100 L40 100 M100 100 L100 40 M100 100 L72 72"/>
-            <path d="M100 60 Q84 84 60 100"/><path d="M100 76 Q90 90 76 100"/>
-          </g></svg>
-        <span class="avf-spider">🕷️</span>`;
-    case 'ironman':return `<span class="avf-iron">
-        <svg class="avf-iron-svg" viewBox="0 0 100 100" aria-hidden="true">
-          <defs>
-            <linearGradient id="avfGold" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#ffdf6b"/><stop offset=".45" stop-color="#f0b429"/><stop offset="1" stop-color="#c2850e"/>
-            </linearGradient>
-            <linearGradient id="avfRed" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#e5303f"/><stop offset="1" stop-color="#96101d"/>
-            </linearGradient>
-          </defs>
-          <g class="avf-shellg">
-            <path fill="url(#avfRed)" stroke="#280206" stroke-width="2.4" stroke-linejoin="round"
-              d="M50 2C29 2 13 11 9 27 6 42 7 59 12 73c4 12 11 20 20 24 5 3 12 4 18 4s13-1 18-4c9-4 16-12 20-24 5-14 6-31 3-46C87 11 71 2 50 2z"/>
-            <path fill="url(#avfRed)" stroke="#280206" stroke-width="2.2" stroke-linejoin="round"
-              d="M11 30C6 34 4 44 6 54c2 9 6 15 11 17 2 1 3 0 3-2-3-12-4-26-3-37 0-2-3-3-6-2zM89 30c5 4 7 14 5 24-2 9-6 15-11 17-2 1-3 0-3-2 3-12 4-26 3-37 0-2 3-3 6-2z"/>
-            <path fill="#750b16" d="M14 33c-1 12 0 25 3 36-4-3-7-9-8-17-2-9-1-17 2-21zM86 33c1 12 0 25-3 36 4-3 7-9 8-17 2-9 1-17-2-21z"/>
-          </g>
-          <g class="avf-plate">
-            <path fill="url(#avfGold)" stroke="#280206" stroke-width="2.4" stroke-linejoin="round"
-              d="M50 8C33 8 23 16 20 28c-3 12-3 26 1 38 3 12 9 21 16 26 4 3 9 4 13 4s9-1 13-4c7-5 13-14 16-26 4-12 4-26 1-38C77 16 67 8 50 8z"/>
-            <path fill="#d99a14" d="M24 26c-2 10-2 22 0 33h7c-3-11-4-23-3-33zM76 26c2 10 2 22 0 33h-7c3-11 4-23 3-33z"/>
-            <path fill="url(#avfRed)" stroke="#280206" stroke-width="2.2" stroke-linejoin="round"
-              d="M38 8c4-3 8-4 12-4s8 1 12 4v16c0 2-1 4-4 4H42c-3 0-4-2-4-4z"/>
-            <path fill="#ffe89a" opacity=".4" d="M44 6c-3 1-5 2-6 3v6c2-4 4-7 6-9z"/>
-            <path class="avf-eye" d="M22 45l22-5 1 10-22 5z"/>
-            <path class="avf-eye" d="M78 45l-22-5-1 10 22 5z"/>
-            <path fill="none" stroke="#280206" stroke-width="2.2" stroke-linejoin="round"
-              d="M22 45l22-5 1 10-22 5zM78 45l-22-5-1 10 22 5z"/>
-            <path fill="#c2850e" stroke="#280206" stroke-width="2" stroke-linejoin="round" d="M36 68h28l-3 9H39z"/>
-            <path fill="#280206" d="M39 70.5h22v2H39zM41 74h18v1.8H41z"/>
-            <path fill="#280206" d="M49 58h2v8h-2z" opacity=".35"/>
-          </g>
-        </svg></span>`;
-    default:       return '';
+    html+='<svg class="boom-dust boom-dust-'+j+'" viewBox="0 0 100 100">'+dots+'</svg>';
   }
+  _boomLayers.set(ring,html);return html;
+}
+function _avFrameDetail(id){
+  if(id==='boom')return _boomSparks(true)+'<i class="boom-coin"></i><i class="boom-coin right"></i>';
+  const k=LOOK_DETAILS[id];
+  if(!k)return '';
+  const count={cogs:2,halo:1,cloud:2,glint:1,gaze:1,drop:1,honey:1,vinyl:5,mist:2}[k]||3;
+  let html='';
+  for(let n=0;n<count;n++){
+    if(k==='cogs'){
+      html+='<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" stroke-width="4" stroke-dasharray="4.25 3.6"/><circle cx="20" cy="20" r="13.8" stroke-width="1.7"/><path d="M20 6v9m0 10v9M6 20h9m10 0h9M10 10l6 6m8 8 6 6m-20 0 6-6m8-8 6-6" stroke-width="1.7"/></svg>';
+    }else if(k==='bats'){
+      html+='<svg viewBox="0 0 32 18"><path d="M1 1q8 0 12 6l1-4 2 3 2-3 1 4q4-6 12-6-4 5-4 9-6-2-7 4-2-1-4 3-2-4-4-3-1-6-7-4Q5 6 1 1Z"/></svg>';
+    }else if(k==='hearts'){
+      html+='<svg viewBox="0 0 24 24"><path d="M12 21 3 12C-2 5 7 0 12 7c5-7 14-2 9 5Z"/></svg>';
+    }else html+='<i></i>';
+  }
+  return '<span class="orn-detail od-'+k+'">'+html+'</span>';
 }
 
-// Применить рамку к контейнеру аватара (host — .sp-av / #peerProfAv / .sp-cust-av ...)
-// val: id рамки, для контура — "contour|#hex"
-function _avFrameApply(host,val){
+// Центр и радиус окна измерены на текстурах 354×354. Окно совпадает с аватаром
+// при любом его размере, а блики, уши и плавники могут выступать наружу.
+// Силуэт и шов лицевой пластины заданы в координатах исходника 512 × 512.
+// Перспектива действует на жёсткий щиток с отдельной внутренней кромкой.
+function _ironContour(points){
+  return 'polygon('+points.map(([x,y])=>(x/5.12).toFixed(2)+'% '+(y/5.12).toFixed(2)+'%').join(',')+')';
+}
+const _ironOutline=_ironContour([
+  [256,8],[300,11],[331,17],[364,31],[382,45],[392,83],[398,124],[400,150],[406,167],
+  [405,228],[403,255],[395,270],[390,314],[380,364],[371,391],[349,430],[314,471],
+  [292,469],[256,473],[220,469],[198,471],[164,430],[141,391],[132,364],[122,314],
+  [117,270],[109,255],[106,228],[106,167],[112,150],[114,124],[120,83],[130,45],
+  [148,31],[181,17],[212,11]
+]);
+const _ironPanel=_ironContour([
+  [127,59],[147,45],[174,34],[202,26],[218,112],[225,132],[256,134],[287,132],[294,112],
+  [310,26],[338,34],[365,45],[385,59],[382,186],[393,245],[388,269],[375,291],
+  [342,352],[336,388],[320,405],[307,390],[205,390],[192,405],[176,388],[170,352],
+  [137,291],[124,269],[119,245],[130,186]
+]);
+function _ironHtml(src,quiet){
+  const photo='<img class="look-print iron-hull" alt="" draggable="false" decoding="async" '+(quiet?'loading="lazy" ':'')+'src="'+src+'">';
+  // В маленькой строке оставляем открытое окно для аватара. В каталоге виден весь шлем.
+  if(quiet)return photo;
+  return photo+
+    '<span class="iron-rim"></span>'+
+    '<span class="iron-link"></span><span class="iron-link right"></span>'+
+    '<span class="iron-visor">'+
+      '<i class="iron-bevel"></i>'+
+      '<img class="iron-gold" alt="" draggable="false" decoding="async" src="'+src+'">'+
+      '<svg class="iron-eyes" viewBox="0 0 512 512" aria-hidden="true">'+
+        '<path d="M136 234 140 218Q175 236 223 244L216 262Q154 260 136 234ZM376 234 372 218Q337 236 289 244L296 262Q358 260 376 234Z"/>'+
+      '</svg>'+
+      '<span class="iron-under"><svg viewBox="0 0 190 44" fill="none" aria-hidden="true">'+
+        '<path fill="#101315" d="M2 5h188l-23 20h-21l-10 11H54L44 25H23Z"/>'+
+        '<path stroke="#87817b" stroke-width="2" d="m19 17 10 5h17l10 10h78l10-10h17l10-5M60 11h70m-60 8h50"/>'+
+        '<path stroke="#322e28" stroke-width="3" d="M66 25h58M38 12h12m90 0h12"/>'+
+        '<path stroke="#c1d5e0" stroke-width="2" d="M30 15h13m104 0h13"/>'+
+      '</svg></span>'+
+      '<i class="iron-light"></i>'+
+    '</span>';
+}
+// Один цикл на событие. После закрытия выдерживаем случайную паузу.
+// Скрытые карточки, снятые рамки и миниатюры таймеров не оставляют.
+function _ironSchedule(el,delay){
+  clearTimeout(el._ironWait);el._ironWait=0;
+  el.classList.remove('iron-cycle');
+  if(delay<0||!el._ironReady||!el.isConnected||!el.classList.contains('look-live')||document.hidden||_reduceMotion.matches)return;
+  el._ironWait=setTimeout(()=>{
+    el._ironWait=0;
+    if(el.isConnected&&el.classList.contains('look-live')&&!document.hidden)el.classList.add('iron-cycle');
+  },delay);
+}
+function _ironStart(el){
+  el.addEventListener('animationend',e=>{
+    if(e.animationName==='ironLift')_ironSchedule(el,8000+Math.round(Math.random()*8000));
+  });
+  const image=el.querySelector('.iron-hull');
+  image.decode().then(()=>{
+    el._ironReady=true;
+    _ironSchedule(el,1250);
+  }).catch(()=>{});
+}
+function _ironVisibility(){
+  for(const el of document.querySelectorAll('slon-ornament.avf-iron.look-live')){
+    _ironSchedule(el,document.hidden?-1:1450);
+  }
+}
+document.addEventListener('visibilitychange',_ironVisibility);
+_reduceMotion.addEventListener?.('change',_ironVisibility);
+function _lookGeometry(id){
+  const [x,y,r]=LOOK_FIT[id]||[177,177,112];
+  const overlap={prism:17,widow:20,koi:11,bloom:12,grove:10,crane:15,crescent:9,fox:8};
+  return {x,y,d:2*(r+(overlap[id]||6))};
+}
+function _avFrameInner(id,lazy=false){
+  if(!id||!Object.hasOwn(AV_FRAME_MAP,id))return '';
+  const {x,y,d}=_lookGeometry(id);
+  const w=(35400/d).toFixed(2),tx=(50-x*100/d).toFixed(2),ty=(50-y*100/d).toFixed(2);
+  const pivot=(x/3.54).toFixed(2)+'% '+(y/3.54).toFixed(2)+'%';
+  const pos='width:'+w+'%;height:'+w+'%;left:'+tx+'%;top:'+ty+'%;--pivot:'+pivot+';';
+  if(id==='iron'){
+    const shell=pos+'--iron-hull:'+_ironOutline+';--iron-edge:'+_ironPanel+';';
+    return '<span class="look-fit" style="'+shell+'">'+_ironHtml(_lookFrame(id),lazy)+'</span>';
+  }
+  const img=(asset,cls='')=>'<img alt="" draggable="false" decoding="async" '+(lazy?'loading="lazy" ':'')+'class="look-print '+cls+'" src="'+_lookFrame(asset)+'">';
+  let layers=img(id);
+  if(!lazy&&id==='jaws'){
+    // Два жёстких сегмента челюсти с общими шарнирами и целыми плавниками.
+    layers=img(id,'jaw-head')+img(id,'jaw-bottom')+'<i class="jaw-glint"></i>';
+  }else if(!lazy&&id==='tabby'){
+    layers=img(id,'tabby-1')+img('tabby2','tabby-2')+img('tabby3','tabby-3')+img('tabby4','tabby-4');
+  }else if(!lazy){
+    layers+=_avFrameDetail(id)+'<i class="look-shine"></i>';
+  }
+  return '<span class="look-fit" style="'+pos+'">'+layers+'</span>';
+}
+function _avFrameApply(host,val,compact=false){
   if(!host)return;
-  host.querySelector(':scope > .avf')?.remove();
-  const {id,color}=_avFrameParse(val);
-  const f=id&&AV_FRAME_MAP[id];
-  if(!f||f.kind==='none'){host.removeAttribute('data-avframe');host.classList.remove('avf-host');return;}
-  host.classList.add('avf-host');
+  const {id}=_avFrameParse(val);
+  const old=host.querySelector(':scope > .avf');
+  if(old&&host.dataset.avframe===id)return;
+  old?.remove();
+  host.classList.toggle('avf-host',!!id);
+  host.classList.toggle('avf-small',!!id&&compact);
+  if(!id){
+    host.style.removeProperty('--avf-scale');delete host.dataset.avframe;return;
+  }
   host.dataset.avframe=id;
-  const ov=document.createElement('span');
-  ov.className='avf avf-'+id+((f.kind==='ring'||f.kind==='contour')?' avf-ring':'');
-  if(id==='contour')ov.style.setProperty('--avf-col',color||AV_CONTOUR_DEFAULT);
-  ov.innerHTML=_avFrameInner(id);
-  host.appendChild(ov);
-}
-// «Раскрытие» — для маски Железного человека при открытии профиля
-function _avFrameReveal(host){
-  if(!host)return;
-  const ov=host.querySelector(':scope > .avf.avf-ironman');
-  if(!ov)return;
-  ov.classList.remove('open');void ov.offsetWidth;
-  setTimeout(()=>ov.classList.add('open'),380);
-}
-
-// ── Секция «Рамка аватара» в странице кастомизации профиля ──
-// Возвращает HTML; выбор пишет в _spDraft.avFrame и обновляет превью.
-function _spAvFramesSection(){
-  const raw=(typeof _spDraft==='object'&&_spDraft)?(_spDraft.avFrame||''):(myAvFrame||'');
-  const cur=_avFrameParse(raw);
-  const face=esc(((myNick||myUsername)[0]||'S').toUpperCase());
-  const cell=f=>{
-    const locked=f.prem&&!myPremium;
-    const demoVal=f.id==='contour'?('contour|'+(cur.color||AV_CONTOUR_DEFAULT)):f.id;
-    const inner=f.id?`<span class="avf avf-${f.id}${(f.kind==='ring'||f.kind==='contour')?' avf-ring':''}"${f.id==='contour'?` style="--avf-col:${cur.color||AV_CONTOUR_DEFAULT}"`:''}>${_avFrameInner(f.id)}</span>`:'';
-    const card=f.id&&AV_FRAME_CARD_BG[f.id];
-    return `<button class="avf-cell${cur.id===f.id?' sel':''}${locked?' locked':''}${card?' has-card':''}" data-f="${f.id}" onclick="_spPickFrame('${f.id}')" title="${esc(f.name)}${locked?' · Premium':''}"${card?` style="background:${card}"`:''}>
-      <span class="avf-demo avf-host"${f.id?` data-avframe="${f.id}"`:''}>
-        <span class="avf-demo-face">${face}</span>${inner}
-      </span>
-      <span class="avf-cell-nm">${f.id?esc(f.name):'Нет'}</span>
-      ${locked?'<span class="avf-lock">'+_ico('lock')+'</span>':''}
-    </button>`;
-  };
-  return _spSec('Рамка аватара'+(myPremium?'':' <span class="sp-lock">часть Premium</span>'))
-    +`<div class="sp-card sp-pad"><div class="avf-grid">${AV_FRAMES.map(cell).join('')}</div>
-      <div class="avf-colorrow" id="avfColorRow" style="display:${cur.id==='contour'?'flex':'none'}">
-        <span>Цвет контура</span>
-        <input type="color" id="avfColor" value="${cur.color||AV_CONTOUR_DEFAULT}" oninput="_spContourColor(this.value)">
-      </div></div>`
-    +_spHint('Рамку и эффект видят все, кто открывает твой профиль.');
-}
-function _spPickFrame(id){
-  const f=AV_FRAME_MAP[id];if(!f)return;
-  if(f.prem&&!myPremium){toast('Эта рамка — в SLON Premium');return;}
-  const color=($('avfColor')&&$('avfColor').value)||AV_CONTOUR_DEFAULT;
-  const val=id==='contour'?('contour|'+color):id;
-  if(_spDraft)_spDraft.avFrame=val;
-  document.querySelectorAll('.avf-grid .avf-cell').forEach(b=>b.classList.toggle('sel',b.dataset.f===id));
-  const cr=$('avfColorRow');if(cr)cr.style.display=id==='contour'?'flex':'none';
-  const prevAv=document.querySelector('#spCustPrev .sp-cust-av');
-  _avFrameApply(prevAv,val);_avFrameReveal(prevAv);
-  $('custSave')?.classList.add('show');
-}
-function _spContourColor(color){
-  if(_spDraft)_spDraft.avFrame='contour|'+color;
-  // обновляем демо контура в сетке и большое превью
-  document.querySelectorAll('.avf-cell[data-f="contour"] .avf-contour').forEach(e=>e.style.setProperty('--avf-col',color));
-  const prevAv=document.querySelector('#spCustPrev .sp-cust-av');
-  _avFrameApply(prevAv,'contour|'+color);
-  $('custSave')?.classList.add('show');
-}
-
-// ════════════════════════════════════════
-// ── ОБОИ ПРОФИЛЯ: большой анимированный баннер за аватаркой ──
-// Синхронизируется как поле profileWallpaper (см. _myHelloFor / _myPublicProfile).
-// Применяется к .sp-hero-wp (свой профиль) и .pp-hero-wp (профиль собеседника).
-// ════════════════════════════════════════
-const PROFILE_WALLPAPERS=[
-  {id:'',       name:'Нет',            prem:false},
-  {id:'skull',  name:'Пленённые души', prem:true},
-  {id:'sakura', name:'Сакура',         prem:true},
-  {id:'stars',  name:'Звёздное небо',  prem:true},
-];
-const PROFILE_WALLPAPER_MAP=Object.fromEntries(PROFILE_WALLPAPERS.map(w=>[w.id,w]));
-
-function _wallpaperInner(id){
-  switch(id){
-    case 'skull':
-      // «Пленённые души» — полутоновые лицо-призрак и рука, генерируются один раз на canvas
-      _wpSoulsEnsure();
-      return '<i class="wp-souls-face"></i><i class="wp-souls-hand"></i><i class="wp-souls-grain"></i>';
-    case 'sakura':
-      return `<div class="wp-sakura-sky"></div>
-        ${Array.from({length:10},(_,i)=>`<i class="wp-petal" style="--x:${(i*97)%100}%;--d:${(i*0.9)%6}s;--sp:${5+(i%4)}s"></i>`).join('')}`;
-    case 'stars':
-      return `<div class="wp-night-sky"></div>
-        ${Array.from({length:16},(_,i)=>`<i class="wp-star" style="--x:${(i*61)%100}%;--y:${(i*37)%75}%;--d:${(i*0.4)%3}s"></i>`).join('')}
-        <i class="wp-shoot"></i>`;
-    default: return '';
+  // В маленькой строке загружаем одну открытую позу без наблюдателей и анимаций.
+  if(compact){
+    const {x,y,d}=_lookGeometry(id);
+    const scale=.605*d/Math.max(x,y,354-x,354-y);
+    host.style.setProperty('--avf-scale',Math.min(.88,scale).toFixed(3));
+  }
+  const el=document.createElement(compact?'span':'slon-ornament');
+  el.className='avf avf-'+id;el.setAttribute('aria-hidden','true');
+  _lookStyles(el,AV_FRAME_MAP[id]);
+  el.innerHTML=_avFrameInner(id,compact);host.appendChild(el);
+  if(compact)return;
+  if(id==='iron')_ironStart(el);
+  // Пока все фазы кота не загрузились, держим открытую пасть.
+  if(id==='tabby'){
+    const frames=[...el.querySelectorAll('.look-print')];
+    Promise.all(frames.map(img=>img.decode())).then(()=>el.classList.add('tabby-ready')).catch(()=>{});
   }
 }
-// Применить обои к контейнеру (host — #spHeroWp / #peerProfWp)
-function _wallpaperApply(host,id){
+function _avFrameReveal(host){
+  const f=host?.querySelector(':scope > .avf');
+  if(!f||_reduceMotion.matches||document.body.classList.contains('perf-noanim'))return;
+  f.animate?.([{opacity:0,transform:'scale(.91)'},{opacity:1,transform:'scale(1)'}],
+    {duration:255,easing:'cubic-bezier(.15,.87,.29,1)'});
+}
+function _wallpaperApply(host,raw){
   if(!host)return;
-  host.className=host.className.replace(/\bwp-bg-\S+/g,'').trim();
-  if(!id||!PROFILE_WALLPAPER_MAP[id]){host.innerHTML='';host.classList.remove('active');return;}
-  host.classList.add('active','wp-bg-'+id);
-  host.innerHTML=_wallpaperInner(id);
+  const id=_lookId(raw);
+  if((host.dataset.look||'')===id&&(!id||host.firstChild))return;
+  host.classList.toggle('active',!!id);host.dataset.look=id;
+  host.replaceChildren();
+  if(!id)return;
+  const p=LOOK_MAP.get(id);_lookStyles(host,p);
+  const layer=document.createElement('slon-ornament');
+  layer.setAttribute('aria-hidden','true');
+  layer.className='look-wall';
+  if(id==='souls'){
+    layer.style.setProperty('--ls-art','url("'+_lookImage(id)+'")');
+    layer.innerHTML=_lookFxInner(p);
+  }else{
+    const bg=document.createElement('img');bg.alt='';bg.className='look-picture';bg.decoding='async';
+    bg.src=_lookImage(id);layer.append(bg);
+  }
+  host.append(layer);
 }
-
-// ── Секция выбора обоев в странице кастомизации ──
-function _spWallpaperSection(){
-  const cur=(typeof _spDraft==='object'&&_spDraft)?(_spDraft.profileWallpaper||''):(myProfileWallpaper||'');
-  const cell=w=>{
-    const locked=w.prem&&!myPremium;
-    return `<button class="wp-cell${cur===w.id?' sel':''}${locked?' locked':''}" data-w="${w.id}" onclick="_spPickWallpaper('${w.id}')" title="${esc(w.name)}${locked?' · Premium':''}">
-      <span class="wp-demo${w.id?' active wp-bg-'+w.id:''}">${w.id?_wallpaperInner(w.id):''}</span>
-      <span class="wp-cell-nm">${w.id?esc(w.name):'Нет'}</span>
-      ${locked?'<span class="avf-lock">'+_ico('lock')+'</span>':''}
-    </button>`;
-  };
-  return _spSec('Обои профиля'+(myPremium?'':' <span class="sp-lock">часть Premium</span>'))
-    +`<div class="sp-card sp-pad"><div class="wp-grid">${PROFILE_WALLPAPERS.map(cell).join('')}</div></div>`
-    +_spHint('Большой анимированный фон за аватаркой — его видят все, кто открывает твой профиль.');
-}
-function _spPickWallpaper(id){
-  const w=PROFILE_WALLPAPER_MAP[id];if(!w)return;
-  if(w.prem&&!myPremium){toast('Эти обои — в SLON Premium');return;}
-  if(_spDraft)_spDraft.profileWallpaper=id;
-  document.querySelectorAll('.wp-grid .wp-cell').forEach(b=>b.classList.toggle('sel',b.dataset.w===id));
-  _wallpaperApply($('spCustPrevWp'),id);
-  $('custSave')?.classList.add('show');
-}
-
-// ════════════════════════════════════════
-// ── ТЕМА ОКНА ПРОФИЛЯ ──
-// Любая тема приложения (THEMES), но только для окна профиля: кто бы его ни
-// открыл — со светлой, like tg или любой другой темой — увидит его в этих цветах.
-// Синхронизируется как поле profileTheme (hello / publicProfile).
-// Работает за счёт data-theme на контейнере: CSS-переменные темы
-// ([data-theme="id"]{--bg1…}) переопределяются только внутри него.
-// ════════════════════════════════════════
 function _profThemeApply(el,id){
   if(!el)return;
-  const t=id&&THEMES.find(x=>x.id===id);
-  if(t){el.setAttribute('data-theme',t.id);el.classList.add('prof-themed');}
-  else{el.removeAttribute('data-theme');el.classList.remove('prof-themed');}
-}
-function _spProfThemeSection(){
-  const cur=(typeof _spDraft==='object'&&_spDraft)?(_spDraft.profileTheme||''):(myProfileTheme||'');
-  // Карточка-миниатюра сама стоит в этой теме — видно реальные цвета окна
-  const cell=t=>{
-    const locked=t&&t.premium&&!myPremium;const id=t?t.id:'';
-    return `<button class="pth-cell${cur===id?' sel':''}${locked?' locked':''}" data-t="${id}" onclick="_spPickProfTheme('${id}')">
-      <span class="pth-demo"${id?` data-theme="${id}"`:''}>${id?'<i class="pth-top"></i><i class="pth-av"></i><i class="pth-l1"></i><i class="pth-l2"></i><i class="pth-btn"></i>':'<span class="pth-none">Как у<br>смотрящего</span>'}</span>
-      <span class="wp-cell-nm">${t?esc(t.lbl):'Нет'}</span>
-      ${locked?'<span class="avf-lock">'+_ico('lock')+'</span>':''}
-    </button>`;
-  };
-  return _spSec('Тема окна профиля'+(myPremium?'':' <span class="sp-lock">часть Premium</span>'))
-    +`<div class="sp-card sp-pad"><div class="wp-grid pth-grid">${cell(null)}${THEMES.map(cell).join('')}</div></div>`
-    +_spHint('Окно твоего профиля (описание, юзернейм, кнопки) будет в этой теме у всех, кто его откроет — независимо от их темы приложения.');
-}
-function _spPickProfTheme(id){
-  const t=id&&THEMES.find(x=>x.id===id);
-  if(id&&!t)return;
-  if(t&&t.premium&&!myPremium){toast('Эта тема — в SLON Premium');return;}
-  if(_spDraft)_spDraft.profileTheme=id;
-  document.querySelectorAll('.pth-grid .pth-cell').forEach(b=>b.classList.toggle('sel',b.dataset.t===id));
-  _profThemeApply($('spCustThemeBox'),id);
-  $('custSave')?.classList.add('show');
+  const p=LOOK_MAP.get(id);
+  const old=!p&&id&&THEMES.find(t=>t.id===id);
+  if(old)el.dataset.theme=old.id;else delete el.dataset.theme;
+  if(p){el.dataset.lookTheme=p.id;_lookStyles(el,p);}else delete el.dataset.lookTheme;
+  el.classList.toggle('prof-themed',!!(p||old));
 }
 
-// ════════════════════════════════════════
-// ── «Пленённые души»: сцена в оттенках серого на canvas → полутон (halftone) ──
-// Лицо и рука рисуются отдельными слоями (анимируются независимо), затем
-// переводятся в белые полутоновые точки на прозрачном фоне — цвет градиента
-// профиля остаётся виден между точками. Генерация один раз, blob-URL в CSS-переменные.
-// ════════════════════════════════════════
-let _wpSoulsState=0,_soulsNoBlur=false; // Safari: у canvas нет filter:blur — мягкие свечения пропускаем
-function _soulsEll(g,x,y,rx,ry,rot){g.beginPath();g.ellipse(x,y,rx,ry,rot||0,0,Math.PI*2);g.fill();}
-// Палец: сужается к кончику, светотень поперёк (тёмные края, светлая середина)
-function _soulsFinger(g,w,len,light){
-  const t=w*0.78,gr=g.createLinearGradient(-w/2,0,w/2,0);
-  gr.addColorStop(0,'#262626');gr.addColorStop(.3,light);gr.addColorStop(.62,light);gr.addColorStop(1,'#1a1a1a');
-  g.fillStyle=gr;g.beginPath();g.moveTo(-w/2,0);g.lineTo(-t/2,-len+t/2);
-  g.arc(0,-len+t/2,t/2,Math.PI,0);g.lineTo(w/2,0);g.closePath();g.fill();
+// Векторная миниатюра каждого набора используется также в узорах профиля.
+const LOOK_GLYPHS={
+  medal:'M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20ZM12 5l1.9 4.5 4.9.4-3.8 3.2 1.2 4.8-4.2-2.6-4.2 2.6L9 13.1l-3.8-3.2 4.9-.4Z',
+  ghost:'M4 20V10a8 8 0 0 1 16 0v10l-4-2.8-4 3.2-4-3.2L4 20ZM9 10v2m6-2v2m-5 3q2-2 4 0',
+  chip:'M12 2 15 9l7 3-7 3-3 7-3-7-7-3 7-3zM4 7l1-3 3-1m8 18 3-1 1-3',
+  feather:'M3 21 15 9M6 17C3 8 12 1 21 3c0 3-1 6-3 8h-4l2 2c-2 3-5 5-10 4Z',
+  diamond:'m3 9 4-5h10l4 5-9 12L3 9Zm0 0h18M12 4l-3 5 3 12 3-12z',
+  bat:'M2 5Q6 6 9 10l1-3 2 2 2-2 1 3q3-4 7-5l-2 6q-4 0-4 5-3-1-4 4-1-5-4-4 0-5-4-5z',
+  wave:'M3 18c5 0 4-12 12-12 4 0 6 2 6 6q-4-4-6-1c-2 4 1 6 5 6M2 21q6-1 9-7 1 6 6 6M3 12l2-2',
+  petal:'M12 12C3 11 7 3 9 2l3 2 3-2c2 2 5 9-3 10Zm0 0q1 10-7 7l-2-2v-3q3-5 9-2Zm0 0q8-4 9 3v3l-3 1q-6 2-6-7Zm0 0v9',
+  foam:'M3 20c4-5 7-12 6-18 6 3 9 9 9 16m-16 2q2-3 5-1t5 0 5 0 5 0M5 8l-2-2M19 11l2-3',
+  blade:'M4 20Q11 12 3 8q6 0 8-5l2 8q6-8 9-8l-7 11 6 2-8 1-3 5-1-6z',
+  honey:'M12 2 20.7 7v10L12 22l-8.7-5V7zM7 9l5-3 5 3v6l-5 3-5-3z',
+  glitch:'M6 4h13l-5 6h7L8 21l3-7H4l4-6M2 11h3M17 20h4',
+  rose:'M5 11Q-1 3 10 5q8-7 9 3 7 6-2 8-3 8-9 3-7-1-3-8Zm0 0q7 1 12 5M10 5q-5 6 4 8 5-3 0-5h-3',
+  plume:'M3 4q6 0 10 9 1 5 7 7l-8-1-4-3h4q-6-1-7-5l5 2q-6-2-7-9Zm12 2h7m-3-3v6',
+  ember:'M12 2c5 5-1 7 5 10 2-1 2-3 2-4 7 13-7 17-13 11q-5-5 1-12c0 4 2 4 2 4q3-4 3-9Zm0 12q-6 7 0 8 6-1 0-8',
+  heart:'M12 21 3.5 12C-2 5 7 0 12 7c5-7 14-2 8.5 5zM6 8q.5-2 3-1',
+  bubble:'M21 11a9 9 0 0 0-18 0q3 3 6 0 3 3 6 0 3 3 6 0ZM6 14q-2 4 1 6m4-6q1 3-1 8m5-8q-2 5 1 7m2-7q3 2 1 4M7 8q1-3 5-3',
+  scale:'M6 9 2 3l8 3 2-4 2 4 8-3-4 6 3 1-3 5-4 2-2 5-2-5-4-2-3-5zM8 11l2 2m6-2-2 2',
+  rune:'M4 3l6 4h4l6-4-1 8q3 6-7 11Q2 17 5 11L4 3Zm3 9 3 2m7-2-3 2m-2-7v3m-1 7h2',
+  wing:'M12 12C7 3 1 1 2 8q0 5 5 5-6 6 0 7 4 0 5-8Zm0 0C17 3 23 1 22 8q0 5-5 5 6 6 0 7-4 0-5-8Zm-2-8 2 3 2-3',
+  web:'M12 2v20M2 12h20M4 4l16 16M20 4 4 20M6 6Q12 8 18 6q-2 6 0 12-6-2-12 0 2-6 0-12Z',
+  leaf:'M3 21l12-12M6 18C0 7 11 6 21 3c-1 10-2 19-15 15ZM10 14v-4m0 4h5',
+  star:'M12 2c1 6 4 9 10 10-6 1-9 4-10 10-1-6-4-9-10-10 6-1 9-4 10-10ZM18 3v4m-2-2h4',
+  sound:'M3 10v4m4-8v12m5-16v20m5-14v8m4-6v4',
+  crystal:'M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4-1-1-4m10 14-1-4 4-1M4 14l4 1-1 4M20 10l-4-1 1-4',
+  maple:'M12 22v-6L6 18l1-3-5-5 4 1 1-4 3 3 2-8 2 8 3-3 1 4 4-1-5 5 1 3-6-2',
+  spray:'M8 9 3 3l7 3 3-4 1 5 7-1-4 5 5 3-7 1-2 7-3-6-7 3 4-6-5-2z',
+  ink:'M2 18q3-6 9-5L18 3l-1 9 5-1-3 3-7 1-6 6 2-5-6 2Zm1-9a4 4 0 1 1 8 0',
+  gear:'M10 2h4l1 3 3 1 2 3-1 3 1 3-2 3-3 1-1 3h-4l-1-3-3-1-2-3 1-3-1-3 2-3 3-1zM16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0'
+};
+
+function _lookGlyph(p){
+  return `<svg class="look-glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${LOOK_GLYPHS[p.motif]}"/></svg>`;
 }
-// Лицо: вытянутый измождённый череп-призрак, асимметричные глазницы, огромный кричащий рот
-function _soulsDrawFace(g,W,H){
-  g.save();g.translate(W/2,H/2);g.rotate(-0.1);g.translate(-W/2,-H/2);
-  const cx=W*0.5;
-  if(!_soulsNoBlur){g.filter='blur(22px)';g.fillStyle='rgba(255,255,255,.18)';_soulsEll(g,cx,H*0.48,W*0.38,H*0.44);}
-  // голова + отвисшая челюсть (две формы с одной светотенью)
-  g.filter='blur(5px)';
-  let gr=g.createRadialGradient(cx+W*0.06,H*0.26,W*0.04,cx,H*0.48,W*0.66);
-  gr.addColorStop(0,'#ffffff');gr.addColorStop(.42,'#cfcfcf');gr.addColorStop(.78,'#565656');gr.addColorStop(1,'#101010');
-  g.fillStyle=gr;_soulsEll(g,cx,H*0.42,W*0.31,H*0.38);_soulsEll(g,cx,H*0.7,W*0.23,H*0.22);
-  // впалые виски и щёки
-  g.filter='blur(14px)';g.fillStyle='rgba(0,0,0,.72)';
-  _soulsEll(g,cx-W*0.25,H*0.44,W*0.08,H*0.2);_soulsEll(g,cx+W*0.25,H*0.44,W*0.08,H*0.2);
-  _soulsEll(g,cx-W*0.2,H*0.6,W*0.07,H*0.11);_soulsEll(g,cx+W*0.19,H*0.61,W*0.07,H*0.11);
-  // лоб и скулы — блики
-  g.filter='blur(10px)';g.fillStyle='rgba(255,255,255,.78)';
-  _soulsEll(g,cx+W*0.03,H*0.18,W*0.2,H*0.07);
-  _soulsEll(g,cx-W*0.17,H*0.46,W*0.07,H*0.035,-.4);_soulsEll(g,cx+W*0.16,H*0.47,W*0.065,H*0.032,.4);
-  // глазницы — асимметричные чёрные провалы
-  g.filter='blur(7px)';g.fillStyle='#000';
-  _soulsEll(g,cx-W*0.14,H*0.33,W*0.105,H*0.085,-.5);_soulsEll(g,cx+W*0.12,H*0.345,W*0.09,H*0.075,.4);
-  g.filter='blur(2px)';
-  _soulsEll(g,cx-W*0.14,H*0.335,W*0.064,H*0.05,-.5);_soulsEll(g,cx+W*0.12,H*0.35,W*0.055,H*0.045,.4);
-  // потёки из глазниц
-  g.filter='blur(3px)';g.fillStyle='rgba(0,0,0,.6)';
-  g.beginPath();g.roundRect(cx-W*0.16,H*0.38,W*0.022,H*0.12,W*0.011);g.fill();
-  g.beginPath();g.roundRect(cx+W*0.13,H*0.39,W*0.018,H*0.08,W*0.009);g.fill();
-  // нос — две щели
-  g.filter='blur(3px)';g.fillStyle='#000';
-  _soulsEll(g,cx-W*0.03,H*0.445,W*0.018,H*0.03,.3);_soulsEll(g,cx+W*0.03,H*0.445,W*0.018,H*0.03,-.3);
-  // рот — огромный провал, чуть перекошен
-  g.filter='blur(4px)';_soulsEll(g,cx+W*0.01,H*0.72,W*0.14,H*0.235,.06);
-  // светлый край губ вокруг рта
-  g.filter='blur(6px)';g.strokeStyle='rgba(255,255,255,.8)';g.lineWidth=W*0.035;
-  g.beginPath();g.ellipse(cx+W*0.01,H*0.72,W*0.17,H*0.265,.06,Math.PI*0.12,Math.PI*0.88);g.stroke();
-  // верхние зубы — рваная кромка
-  g.filter='blur(1px)';g.fillStyle='#e8e8e8';
-  const tw=W*0.034,ty=H*0.49;
-  for(let i=-3;i<=3;i++){const tx=cx+W*0.005+i*tw*1.05;g.beginPath();g.moveTo(tx-tw/2,ty+Math.abs(i)*H*0.004);g.lineTo(tx+tw/2,ty+Math.abs(i)*H*0.004);
-    g.lineTo(tx+tw*0.1,ty+H*(0.04+0.022*Math.abs(Math.sin(i*1.7))));g.closePath();g.fill();}
-  // нижние зубы — редкие, торчат вверх
-  for(const [dx,h] of [[-0.06,0.03],[-0.02,0.022],[0.035,0.028],[0.07,0.02]]){const tx=cx+W*dx,by=H*0.935;
-    g.beginPath();g.moveTo(tx-tw*0.45,by);g.lineTo(tx+tw*0.45,by);g.lineTo(tx,by-H*h);g.closePath();g.fill();}
-  // внутренняя тьма рта (перекрывает корни зубов)
-  g.filter='blur(3px)';g.fillStyle='#000';_soulsEll(g,cx+W*0.01,H*0.73,W*0.115,H*0.17,.06);
-  // низ уходит во тьму
-  g.filter='none';
-  gr=g.createLinearGradient(0,H*0.86,0,H);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'#000');
-  g.fillStyle=gr;g.fillRect(0,H*0.86,W,H*0.14);
-  g.restore();
-}
-// Рука: раскрытая ладонь, пальцы вверх, тянется к зрителю
-function _soulsDrawHand(g,W,H){
-  const px=W*0.5,py=H*0.62;
-  if(!_soulsNoBlur){g.filter='blur(18px)';g.fillStyle='rgba(255,255,255,.16)';_soulsEll(g,px,py-H*0.1,W*0.38,H*0.38);}
-  g.filter='blur(2.5px)';
-  // запястье
-  let gr=g.createLinearGradient(px-W*0.15,0,px+W*0.15,0);
-  gr.addColorStop(0,'#1e1e1e');gr.addColorStop(.5,'#8f8f8f');gr.addColorStop(1,'#161616');
-  g.fillStyle=gr;g.beginPath();g.roundRect(px-W*0.14,py,W*0.28,H*0.45,W*0.07);g.fill();
-  // ладонь
-  gr=g.createRadialGradient(px+W*0.02,py-H*0.04,W*0.03,px,py,W*0.32);
-  gr.addColorStop(0,'#fbfbfb');gr.addColorStop(.62,'#b8b8b8');gr.addColorStop(1,'#303030');
-  g.fillStyle=gr;g.beginPath();g.roundRect(px-W*0.24,py-H*0.18,W*0.48,H*0.32,W*0.15);g.fill();
-  // пальцы: [смещение основания x, угол, длина, толщина, сдвиг основания y]
-  const fingers=[[-0.165,-0.17,0.34,0.125,0],[-0.055,-0.05,0.39,0.13,-0.01],[0.058,0.07,0.365,0.125,0],[0.16,0.2,0.28,0.108,0.03]];
-  for(const [bx,a,len,w,by] of fingers){
-    g.save();g.translate(px+W*bx,py-H*(0.15-by));g.rotate(a);g.translate(0,H*0.05);
-    _soulsFinger(g,W*w,H*(len+0.05),'#e8e8e8');
-    // суставы — мягкие складки
-    g.fillStyle='rgba(0,0,0,.28)';
-    g.fillRect(-W*w*0.3,-H*(len+0.05)*0.4,W*w*0.6,H*0.007);g.fillRect(-W*w*0.28,-H*(len+0.05)*0.68,W*w*0.56,H*0.006);
-    g.fillStyle='rgba(255,255,255,.45)';_soulsEll(g,0,-H*(len+0.05)*0.88,W*w*0.24,H*0.02);
-    g.restore();
+const _lookVisibility=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+  for(const entry of entries){
+    const el=entry.target;
+    el.classList.toggle('look-live',entry.isIntersecting);
+    if(el.classList.contains('avf-iron'))_ironSchedule(el,entry.isIntersecting?1250:-1);
   }
-  // большой палец — толстый, в сторону и вверх
-  g.save();g.translate(px-W*0.2,py+H*0.05);g.rotate(-1.02);_soulsFinger(g,W*0.145,H*0.26,'#dadada');g.restore();
-  // мягкие линии ладони
-  g.strokeStyle='rgba(0,0,0,.25)';g.lineWidth=W*0.008;g.filter='blur(2px)';
-  g.beginPath();g.moveTo(px-W*0.17,py-H*0.06);g.quadraticCurveTo(px,py+H*0.01,px+W*0.19,py-H*0.08);g.stroke();
-  g.beginPath();g.moveTo(px-W*0.13,py+H*0.08);g.quadraticCurveTo(px-W*0.03,py-H*0.02,px+W*0.02,py-H*0.13);g.stroke();
-  // запястье растворяется во тьме
-  g.filter='none';
-  gr=g.createLinearGradient(0,H*0.74,0,H);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'#000');
-  g.fillStyle=gr;g.fillRect(0,H*0.74,W,H*0.26);
+}):null;
+if(typeof customElements!=='undefined'&&!customElements.get('slon-ornament')){
+  customElements.define('slon-ornament',class extends HTMLElement{
+    connectedCallback(){
+      if(_lookVisibility)_lookVisibility.observe(this);else this.classList.add('look-live');
+    }
+    disconnectedCallback(){
+      _lookVisibility?.unobserve(this);
+      if(this.classList.contains('avf-iron'))_ironSchedule(this,-1);
+    }
+  });
 }
-// Края слоя уходят в черноту — на баннере не видно прямоугольника
-function _soulsVignette(g,W,H,cy){
-  g.save();g.filter='none';g.translate(W/2,H*cy);g.scale(1,H/W);
-  const gr=g.createRadialGradient(0,0,W*0.36,0,0,W*0.54);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'#000');
-  g.fillStyle=gr;g.fillRect(-W,-W*2,W*2,W*4);g.restore();
+
+function _lookFxInner(p){
+  if(p.id==='boom')return _boomSparks(false)+'<i class="boom-flare"></i>';
+  if(p.id==='souls'){
+    return '<i class="ls-hand"></i><i class="ls-face"></i><i class="ls-grain"></i>';
+  }
+  if(p.id==='raven'||p.id==='neoncity'){
+    return `<svg viewBox="0 0 400 225" preserveAspectRatio="none" class="lx-flash" aria-hidden="true">
+      <path d="M325 -4l-53 54 28-5-41 56 13-38-25 5 38-79M268 54l-28 2-17 26m74-56 22 20-6 28 20 24M34 134l45 25-18 4 34 48-47-57 13 1z" fill="currentColor"/></svg>
+      <i class="lx-light"></i>`;
+  }
+  if(p.id==='vinyl'){
+    return '<span class="lx-eq">'+Array.from({length:16},(_,i)=>`<i style="--off:${-(i*7%11)*.13}s;height:${30+(i*17%65)}%"></i>`).join('')+'</span>';
+  }
+  if(p.id==='eclipse'){
+    return `<span class="lx-moon"></span><i class="lx-cloud"></i><i class="lx-cloud lx-far"></i>`;
+  }
+  if(p.id==='widow'){
+    return `<svg class="lx-web" viewBox="0 0 150 150" fill="none" stroke="currentColor" stroke-width=".75">
+      <path d="M150 0 0 15M150 0 14 66M150 0 60 105M150 0 120 135M150 0v148M47 10q8 17 6 37 19 6 31 30 26-9 44 14 6-7 22-4M83 7q8 12 3 24 15 3 21 19 18-3 28 15 4-6 15-6M119 2q2 8-2 14 13 2 14 8l13 6 6-3"/>
+      <circle cx="53" cy="47" r="2"/><circle cx="107" cy="50" r="1"/></svg><i class="lx-dew"></i>`;
+  }
+  if(['mercury','chrono','ice','seraph','prism','leopard'].includes(p.id)){
+    return '<i class="lx-sheen"></i><i class="lx-star"></i><i class="lx-star two"></i><i class="lx-star three"></i>';
+  }
+  if(['koi','megalodon','jelly'].includes(p.id)){
+    return '<i class="lx-ray"></i><i class="lx-water"></i><i class="lx-water lx-far"></i>';
+  }
+  // Небольшие группы частиц летят по разным дугам. Сотен таймеров нет.
+  const glyph=_lookGlyph(p);
+  return [0,1,2].map(n=>`<i class="lx-mote mote-${n}">${glyph}</i>`).join('')+'<i class="lx-sparks"></i>';
 }
-// Серый рисунок → полутон: белые точки на прозрачном, размер ~ яркость, шум «плёнки» только внутри фигур
-function _soulsHalftone(src,W,H,step){
-  const d=src.getContext('2d').getImageData(0,0,W,H).data;
-  const o=document.createElement('canvas');o.width=W;o.height=H;const og=o.getContext('2d');
-  og.fillStyle='#fff';
-  let row=0;
-  for(let y=0;y<H;y+=step*0.87,row++){
-    for(let x=(row&1)?step/2:0;x<W;x+=step){
-      const i=((Math.min(H-1,y|0))*W+Math.min(W-1,x|0))*4;
-      let l=(d[i]*.3+d[i+1]*.59+d[i+2]*.11)/255;
-      l=Math.pow(l,1.15);l+=(Math.random()-.5)*0.22*Math.sqrt(l);
-      if(l<0.07)continue;
-      og.beginPath();og.arc(x,y,Math.min(step*0.62,Math.sqrt(l)*step*0.6),0,Math.PI*2);og.fill();
+function _fxApply(host,val){
+  if(!host)return;
+  const {fx}=_avFrameParse(val);
+  const old=host.querySelector(':scope > .pfx');
+  if(old&&fx&&old.dataset.fx===fx)return;
+  old?.remove();
+  if(!fx){delete host.dataset.lookFx;return;}
+  const p=LOOK_MAP.get(fx),el=document.createElement('slon-ornament');
+  host.dataset.lookFx=el.dataset.fx=fx;
+  el.setAttribute('aria-hidden','true');
+  el.className='pfx look-fx fx-'+fx;
+  _lookStyles(el,p);
+  if(fx==='souls')el.style.setProperty('--ls-art','url("'+_lookImage('souls')+'")');
+  el.innerHTML=_lookFxInner(p);
+  host.appendChild(el);
+}
+function _npApply(el,val){
+  if(!el)return;
+  const {np,id}=_avFrameParse(val);
+  if((el.dataset.lookAvatar||'')!==id){
+    const av=el.querySelector(':scope > .sb-av,:scope > .lk-small-av');
+    if(av){
+      _avFrameApply(av,id,true);
+      if(id)el.dataset.lookAvatar=id;else delete el.dataset.lookAvatar;
     }
   }
-  return o;
+  if((el.dataset.np||'')===np&&(!np||el.querySelector(':scope > .np')))return;
+  el.querySelector(':scope > .np')?.remove();
+  el.classList.toggle('np-host',!!np);
+  if(!np){delete el.dataset.np;return;}
+  const p=LOOK_MAP.get(np),d=document.createElement('slon-ornament');
+  el.dataset.np=np;d.className='np look-plate plate-'+np;
+  d.setAttribute('aria-hidden','true');_lookStyles(d,p);
+  d.innerHTML=`<img loading="lazy" decoding="async" alt="" src="${_lookImage(np,true)}">`;
+  el.prepend(d);
 }
-function _soulsRender(W,H,draw,cy){
-  const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
-  g.fillStyle='#000';g.fillRect(0,0,W,H);
-  _soulsNoBlur=!('filter' in g);
-  draw(g,W,H);_soulsVignette(g,W,H,cy);
-  return {gray:c,ht:_soulsHalftone(c,W,H,7)};
+function _npPaint(pid){_npApply($('si-'+pid),peerAvFrames[pid]||'');}
+function _lookPatternSvg(pat){
+  const p=LOOK_MAP.get(pat.look);if(!p)return '';
+  const shape=`<symbol id="em" viewBox="0 0 24 24"><path d="${LOOK_GLYPHS[p.motif]}" fill="none" stroke="#fff" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>`;
+  let pieces='';
+  function add(x,y,width,angle,op){
+    pieces+=`<use href="#em" x="${Math.round(x-width/2)}" y="${Math.round(y-width/2)}" width="${width}" height="${width}" transform="rotate(${angle} ${Math.round(x)} ${Math.round(y)})" opacity="${op}"/>`;
+  }
+  if(pat.layout==='orbit'){
+    for(let i=0;i<4;i++){
+      const n=8+i*5;
+      for(let j=0;j<n;j++){
+        const a=2*Math.PI*(j+.37*i)/n;
+        add(320+Math.cos(a)*(112+67*i),200+Math.sin(a)*(88+38*i),29-i*4,Math.round(a*180/Math.PI)+90,(.39-i*.066).toFixed(2));
+      }
+    }
+  }else if(pat.layout==='dust'){
+    for(let i=0;i<46;i++){
+      const x=25+(i*173)%590,y=16+(i*i*31+73*i)%368;
+      if(Math.hypot((x-320)*.8,y-200)>65)add(x,y,10+i*13%25,(i*71)%80-40,[.13,.25,.36][i%3]);
+    }
+  }else{
+    for(let y=-1;y<8;y++)for(let x=0;x<13;x++)add(x*55+(y%2)*27,23+y*55,22,((x+y)%2?-21:21),.26);
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><defs>${shape}</defs>${pieces}</svg>`;
 }
-function _soulsLayer(W,H,draw,cy,cssVar){
-  const {ht}=_soulsRender(W,H,draw,cy);
-  ht.toBlob(b=>{if(b)document.documentElement.style.setProperty(cssVar,`url("${URL.createObjectURL(b)}")`);},'image/png');
+function _lookPatternId(id){
+  if(!id)return '';
+  if(PREMIUM_BG_PATTERNS.some(p=>p.id===id))return id;
+  if(!/^pat_[a-z0-9_]+$/.test(id))return '';
+  const legacy={pat_elephant:'grove',pat_hippo:'koi',pat_giraffe:'amber',pat_eagle:'seraph',
+    pat_c_w:'paint',pat_c_haha:'neoncity',pat_e_love:'mallow',pat_e_heart:'mallow',pat_e_ghost:'souls',
+    pat_e_cool:'mercury',pat_e_star:'crescent',pat_e_fire:'flame',pat_e_skull:'souls'};
+  return 'weave_'+(legacy[id]||'prism')+'_orbit';
 }
-function _wpSoulsEnsure(){
-  if(_wpSoulsState)return;_wpSoulsState=1;
-  try{
-    _soulsLayer(420,640,_soulsDrawFace,0.5,'--wp-souls-face');
-    _soulsLayer(460,560,_soulsDrawHand,0.5,'--wp-souls-hand');
-  }catch(e){console.warn('[SLON] souls wallpaper:',e);}
+function _lookChatId(value){return _lookId(value)||'none';}
+function _lookPaintChat(el,value){
+  if(!el)return;
+  const id=_lookChatId(value),p=LOOK_MAP.get(id);
+  if(el.dataset.chatLook===id)return;
+  el.dataset.chatLook=id;
+  el.classList.toggle('look-chat',!!p);
+  if(!p){
+    el.style.removeProperty('--chat-art');el.style.removeProperty('--chat-ink');
+    return;
+  }
+  el.style.setProperty('--chat-art','url("'+_lookImage(p.id)+'")');
+  el.style.setProperty('--chat-ink',p.tone);
+}
+const LOOK_LAYOUTS=[['orbit','Орбита'],['dust','Россыпь'],['tile','Сетка']];
+for(const p of LOOKS){
+  THEMES.push({id:'skin_'+p.id,lbl:p.name,premium:p.prem,look:p,
+    grad:'linear-gradient(125deg,'+p.tone+','+p.accent+')'});
+  CHAT_WALLPAPERS[p.id]={label:p.name,prem:p.prem};
+  for(const [layout,name] of LOOK_LAYOUTS){
+    PREMIUM_BG_PATTERNS.push({id:'weave_'+p.id+'_'+layout,look:p.id,layout,
+      label:p.name+' · '+name,emoji:_lookGlyph(p),prem:p.prem});
+  }
 }

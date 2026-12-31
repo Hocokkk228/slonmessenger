@@ -39,19 +39,13 @@ setTimeout(async function _pxReg(){
 
 // ════════ Оформление ника ════════
 const NAME_STYLES=[
-  {id:'',       name:'Обычный',   prem:false},
-  {id:'s:#ff5b6b',name:'Красный', prem:false},{id:'s:#ffa53b',name:'Оранжевый',prem:false},{id:'s:#f7d046',name:'Жёлтый',prem:false},
-  {id:'s:#4fd18b',name:'Зелёный', prem:false},{id:'s:#4ab3ff',name:'Голубой', prem:false},{id:'s:#a67bff',name:'Фиолетовый',prem:false},
-  {id:'g:#ff4ecd,#6a5cff,#35d7ff',name:'Неон',     prem:true},
-  {id:'g:#ffd84a,#ff7a2f,#ff3d6e',name:'Закат',    prem:true},
-  {id:'g:#00e5a0,#00b3ff,#7b61ff',name:'Аврора',   prem:true},
-  {id:'g:#ffffff,#9fb4c8,#ffffff',name:'Серебро',  prem:true},
-  {id:'g:#fff1a8,#e2b33a,#fff1a8',name:'Золото',   prem:true},
-  {id:'g:#ff3b3b,#ffe23b,#3bff6b,#3bb2ff,#b43bff',name:'Радуга',prem:true},
+  {id:'',name:'Обычный',prem:false},
+  ...LOOKS.map(p=>({id:'s:'+p.light,name:p.name,prem:false})),
+  ...LOOKS.map(p=>({id:'g:'+p.light+','+p.accent+','+p.light,name:p.name,prem:p.prem}))
 ];
 function _nmStyleAttr(id){
-  if(!id)return '';
-  if(id.startsWith('s:'))return ` class="nm-st" style="color:${esc(id.slice(2))}"`;
+  if(typeof id!=='string')return '';
+  if(/^s:#[0-9a-f]{6}$/i.test(id))return ` class="nm-st" style="color:${id.slice(2)}"`;
   if(id.startsWith('g:')){const c=id.slice(2).split(',').filter(x=>/^#[0-9a-f]{3,8}$/i.test(x));if(!c.length)return '';
     return ` class="nm-st nm-grad" style="--nm:linear-gradient(90deg,${[...c,c[0]].join(',')})"`;}
   return '';
@@ -395,26 +389,39 @@ async function _pxLoadPosts(owner){
 
 // ════════ Редактирование — в «Кастомизации профиля» ════════
 let _pxDraft=null;
-{const f=_spCustomize;_spCustomize=function(){
-  _pxDraft=JSON.parse(JSON.stringify(_pxMe()));
-  const r=f.apply(this,arguments);
-  try{
-    const anchor=document.querySelector('#spPatterns')?.closest('.sp-card');
-    anchor?.insertAdjacentHTML('afterend',_pxEditHtml());
-    _pxEditPaint();
-  }catch(e){console.warn('[px] edit',e);}
-  return r;
-};}
-{const f=_spSaveCustom;_spSaveCustom=function(){
-  const d=_pxDraft;_pxDraft=null;
-  if(d){const p=_pxMe();p.name=d.name||null;p.socials=d.socials||[];p.track=d.track||null;p.playlist=d.playlist||[];_pxSave(false);}
-  return f.apply(this,arguments);
-};}
-function _pxDirty(){$('custSave')?.classList.add('show');}
+function _pxBeginDraft(){
+  const p=_pxMe();
+  // Для визуальной примерки не копируем библиотеку и обложки треков.
+  _pxDraft={name:p.name||null,socials:[...(p.socials||[])],aliases:[...(p.aliases||[])]};
+}
+function _pxBeginMusic(){
+  if(!_pxDraft||_pxDraft.playlist)return;
+  const p=_pxMe();
+  _pxDraft.playlist=(p.playlist||[]).map(t=>({...t}));
+  _pxDraft.track=_pxDraft.playlist[0]||null;
+  _pxDraft.fileIds=_pxDraft.playlist.filter(t=>t.src==='file').map(t=>t.id);
+}
+function _pxApplyEdit(rename){
+  const d=_pxDraft;if(!d||!(rename||d.musicChanged||d.socialsChanged))return;
+  const p=_pxMe();
+  if(rename)p.name=d.name||null;
+  if(d.socialsChanged)p.socials=d.socials||[];
+  if(d.musicChanged){
+    // Удалить можно лишь файл, который пользователь видел в начале правки.
+    const after=new Set((d.playlist||[]).filter(t=>t.src==='file').map(t=>t.id));
+    for(const id of d.fileIds||[])if(!after.has(id))api('/pmusic/delete',{id}).catch(()=>{});
+    p.track=d.track||null;p.playlist=d.playlist||[];
+  }
+  _pxSave(false);
+  if(d.musicChanged&&typeof _plPush==='function')_plPush();
+}
+function _pxDirty(field='musicChanged'){
+  if(!_pxDraft)return;
+  _pxDraft[field]=true;
+  $('custSave')?.classList.add('show');
+}
 function _pxEditHtml(){
-  const lock=myPremium?'':' <span class="sp-lock">часть Premium</span>';
-  return _spSec('Цвет ника'+lock)+`<div class="sp-card sp-pad"><div class="nm-grid" id="pxNmGrid"></div></div>`
-    +_spSec('Музыка в профиле')+`<div class="sp-card sp-pad"><div id="pxMusic"></div>
+  return ''+_spSec('Музыка в профиле')+`<div class="sp-card sp-pad"><div id="pxMusic"></div>
       <div class="px-src-btns"><button class="lm-btn primary" onclick="_pxPickFile()">Загрузить свой трек</button></div>
       <div class="px-up-st" id="pxUpSt" style="display:none"></div>
       <div class="px-search"><input class="lm-inp" id="pxQ" placeholder="Найти песню или исполнителя" oninput="_pxSearchSoon()"><div class="px-res" id="pxRes"></div></div></div>`
@@ -428,8 +435,6 @@ function _pxEditHtml(){
 }
 function _pxEditPaint(){
   const d=_pxDraft;if(!d)return;
-  const g=$('pxNmGrid');
-  if(g)g.innerHTML=NAME_STYLES.map(s=>`<button class="nm-cell${(d.name||'')===s.id?' sel':''}${s.prem&&!myPremium?' locked':''}" onclick="_pxPickName('${s.id}')"><span${_nmStyleAttr(s.id)}>${esc(myNick||myUsername)}</span><i>${esc(s.name)}</i></button>`).join('');
   const m=$('pxMusic'),pl=d.playlist||[];
   if(m)m.innerHTML=pl.length?`<div class="px-pl">${pl.map((t,i)=>`<div class="px-pl-row${i===0?' main':''}">
       ${t.cover?`<img src="${esc(t.cover)}" alt="">`:'<span class="px-cover-none"></span>'}
@@ -441,11 +446,6 @@ function _pxEditPaint(){
   if(se)se.innerHTML=(d.socials||[]).map((u,i)=>`<div class="px-ed-row">${_socIco(u)}<span>${esc(u.replace(/^https?:\/\//,''))}</span><button class="px-mini" onclick="_pxSocDel(${i})"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button></div>`).join('');
   const ae=$('pxAlEd'),al=_pxMe().aliases||[];
   if(ae)ae.innerHTML=`<div class="px-ed-row main"><b>@${esc(myUsername)}</b><span>основной</span></div>`+al.map((a,i)=>`<div class="px-ed-row"><b>@${esc(a)}</b><span></span><button class="px-mini" onclick="_pxAlDel(${i})"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button></div>`).join('');
-}
-function _pxPickName(id){
-  const s=NAME_STYLES.find(x=>x.id===id);if(!s)return;
-  if(s.prem&&!myPremium){toast('Переливающийся ник — в SLON Premium');return;}
-  _pxDraft.name=id||null;_pxEditPaint();_pxDirty();
 }
 let _pxQT=0;
 function _pxSearchSoon(){clearTimeout(_pxQT);_pxQT=setTimeout(_pxSearch,350);}
@@ -478,9 +478,9 @@ function _pxSocAdd(){
   const u=_socNorm($('pxSocIn')?.value);if(!u){toast('Вставь ссылку');return;}
   const s=_pxDraft.socials=_pxDraft.socials||[];
   if(s.length>=_pxLimitSocials()){toast(myPremium?'Не больше 8 ссылок':'Без Premium — до 3 ссылок');return;}
-  if(!s.includes(u))s.push(u);$('pxSocIn').value='';_pxEditPaint();_pxDirty();
+  if(!s.includes(u))s.push(u);$('pxSocIn').value='';_pxEditPaint();_pxDirty('socialsChanged');
 }
-function _pxSocDel(i){_pxDraft.socials.splice(i,1);_pxEditPaint();_pxDirty();}
+function _pxSocDel(i){_pxDraft.socials.splice(i,1);_pxEditPaint();_pxDirty('socialsChanged');}
 // доп. юзернеймы — сразу на сервер (бронь), переадресация профиля — в Firebase
 async function _pxAliasesSave(list){
   const d=await api('/aliases',{aliases:list});
@@ -613,16 +613,6 @@ async function _pxDownload(tr){
     document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},2000);
   }catch(e){toast('Не удалось скачать');}
 }
-// при сохранении — свои треки, убранные из плейлиста, удаляем с сервера
-{const f=_spSaveCustom;_spSaveCustom=function(){
-  try{
-    const before=(_pxMe().playlist||[]).filter(t=>t.src==='file').map(t=>t.id);
-    const after=new Set(((_pxDraft&&_pxDraft.playlist)||[]).filter(t=>t.src==='file').map(t=>t.id));
-    for(const id of before)if(!after.has(id))api('/pmusic/delete',{id}).catch(()=>{});
-  }catch(e){}
-  return f.apply(this,arguments);
-};}
-
 // ════════ Audius: поиск и треки целиком (открытый API, без ключа) ════════
 // Выдаются только треки, которые автор открыл для прослушивания; скачать — если автор разрешил.
 const AU_APP='SLON';

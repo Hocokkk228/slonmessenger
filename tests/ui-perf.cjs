@@ -29,7 +29,8 @@ async function setup(browser) {
       const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
         .replace(/<script src="(?:https:|js\/vendor\/|js\/ai\.js)[^"]*"><\/script>/g, '')
         .replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="connect-src \'none\'; frame-src \'none\'; worker-src \'none\'">');
-      return route.fulfill({ contentType:'text/html', body:process.env.APK ? html.replace('<head>', '<head><base href="/site/">'):html });
+      const localArt=process.env.LOCAL_ART?'<meta name="slon-art" content="1">':'';
+      return route.fulfill({ contentType:'text/html', body:process.env.APK ? html.replace('<head>', '<head><base href="/site/">'+localArt):html });
     }
     if (!/^(?:js\/[\w-]+\.js|style\.css|(?:icons|img)\/[\w/-]+\.(?:png|webp|svg))$/.test(file)) return route.abort();
     const local = path.join(root, file);
@@ -431,7 +432,8 @@ async function profile(page){
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try{
     const {page,errors}=await setup(browser);
-    if(process.env.NAV_CHECK)await require('./ui-navigation.cjs')(page);
+    if(process.env.LOOKS)await require('./ui-looks.cjs')(page,{shot,width});
+    else if(process.env.NAV_CHECK)await require('./ui-navigation.cjs')(page);
     else if(process.env.TRANSITIONS)await require('./ui-transitions.cjs')(page);
     else if(process.env.OPTICS)await optics(page);
     else if(process.env.VERIFY)await verify(page);

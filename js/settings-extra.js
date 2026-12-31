@@ -609,16 +609,19 @@ function _avTestSound(btn){
 let myStickerCfg={};
 function _spStickers(){
   const c=myStickerCfg;
-  const packs=PREMIUM_BG_PATTERNS.map(p=>`<div class="sp-pick sp-row-static"><div class="sp-pick-av sp-wp-ico">${p.emoji}</div>
-      <div class="sp-pick-txt"><div>${esc(p.label)}</div><div class="sp-row-sub">Узор профиля${myPremium?'':' · Premium'}</div></div></div>`).join('');
+  const packs=[['e:','Слоники'],['c:','Надписи'],['h:','Хеллоуин']]
+    .map(([prefix,label])=>({label,ids:Object.keys(RX_CUSTOM).filter(id=>id.startsWith(prefix))}))
+    .filter(p=>p.ids.length);
+  const rows=packs.map(p=>`<div class="sp-pick sp-row-static"><div class="sp-pick-av sp-wp-ico">${rxHtml(p.ids[0])}</div>
+      <div class="sp-pick-txt"><div>${p.label}</div><div class="sp-row-sub">Эмодзи · ${p.ids.length}</div></div></div>`).join('');
   _spPush('Стикеры и эмодзи',
     _spCard(_spCheckRow(c.suggest!==false,'Подсказывать стикеры по эмодзи','',"_stkFlag('suggest',this)")
-      +_spRow({ico:'smile',color:'orange',title:'Эмодзи-паки',val:PREMIUM_BG_PATTERNS.length,cls:'sp-row-static'}))
+      +_spRow({ico:'smile',color:'orange',title:'Эмодзи-паки',val:packs.length,cls:'sp-row-static'}))
     +_spSec('Динамический порядок паков')
     +_spCard(_spCheckRow(c.dynamic!==false,'Динамический порядок паков','',"_stkFlag('dynamic',this)"))
     +_spHint('Недавно использованные наборы будут показываться выше остальных.')
-    +_spSec('Мои наборы')+_spCard(packs,'sp-pad')
-    +_spHint('Свои паки стикеров и эмодзи — слоны, бегемоты и другие — скоро появятся в SLON'));
+    +_spSec('Мои наборы')+_spCard(rows,'sp-pad')
+    +_spCard(_spRow({ico:'brush',color:'purple',title:'Узоры профиля',val:PREMIUM_BG_PATTERNS.length,onclick:"_spCustomize('pattern')"})));
 }
 function _stkFlag(k,row){
   myStickerCfg[k]=myStickerCfg[k]===false;LS.set(_getAccountPrefix(myUsername)+'stickerCfg',myStickerCfg);
