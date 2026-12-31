@@ -431,7 +431,9 @@ async function profile(page){
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try{
     const {page,errors}=await setup(browser);
-    if(process.env.OPTICS)await optics(page);
+    if(process.env.NAV_CHECK)await require('./ui-navigation.cjs')(page);
+    else if(process.env.TRANSITIONS)await require('./ui-transitions.cjs')(page);
+    else if(process.env.OPTICS)await optics(page);
     else if(process.env.VERIFY)await verify(page);
     else if(process.env.TIMINGS)await timings(page);
     else if(process.env.PROFILE)await profile(page);

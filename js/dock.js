@@ -56,7 +56,9 @@
   window._dockTap=function(p,k){
     if(p==='main')_tabGo(k);
     else _mxTab(k);
-    schedule();
+    // Панель и линза должны начать двигаться в одном кадре.
+    if(frame)cancelAnimationFrame(frame);
+    sync();
   };
   // что сейчас на экране → страница и вкладка
   function state(){

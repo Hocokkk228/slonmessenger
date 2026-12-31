@@ -64,6 +64,7 @@
 (function(){
   const media=matchMedia('(max-width:640px)');
   const surfaces=new Map(),maps=new Map();
+  const neutral=new Uint32Array(Uint8Array.of(128,128,0,255).buffer)[0];
   const supported=typeof ResizeObserver==='function'&&CSS.supports('backdrop-filter','url("#slonRefraction")')&&/(Chrom(e|ium)|Edg)\//.test(navigator.userAgent);
   if(!supported)return;
   // Карта для скруглённого прямоугольника. Внутри плоской части смещение
@@ -78,26 +79,47 @@
     const scale=Math.min(1,Math.sqrt(64000/(w*h)),1024/Math.max(w,h));
     const c=document.createElement('canvas');
     const W=c.width=Math.round(w*scale),H=c.height=Math.round(h*scale);
-    const ctx=c.getContext('2d'),pixels=ctx.createImageData(W,H),p=pixels.data;
+    const ctx=c.getContext('2d',{alpha:false,willReadFrequently:true}),pixels=ctx.createImageData(W,H),p=pixels.data;
     const r=Math.min(W/2,H/2,radius*scale),bevel=Math.min(18*scale,r*.65);
+    // У плоской середины нет смещения. Заполняем её одним вызовом,
+    // рассчитываем нормали только по периметру.
+    new Uint32Array(p.buffer).fill(neutral);
     const xs=Float32Array.from({length:W},(_,x)=>x+.5-Math.max(r,Math.min(W-r,x+.5)));
+    const cut=Math.ceil(r);
     for(let y=0;y<H;y++){
       const dy=y+.5-Math.max(r,Math.min(H-r,y+.5));
+      const skip=Math.abs(dy)<=r-bevel&&2*cut<W;
       for(let x=0;x<W;x++){
+        if(skip&&x===cut)x=W-cut;
         const dx=xs[x],len=Math.sqrt(dx*dx+dy*dy),at=(y*W+x)*4;
-        const k=!len||len<=r-bevel?0:bend[Math.round(127*Math.max(0,(r-len)/bevel))]/len;
-        p[at]=128-dx*k;p[at+1]=128-dy*k;p[at+3]=255;
+        if(!len||len<=r-bevel)continue;
+        const k=bend[Math.round(127*Math.max(0,(r-len)/bevel))]/len;
+        p[at]=128-dx*k;p[at+1]=128-dy*k;
       }
     }
     ctx.putImageData(pixels,0,0);
-    const src=c.toDataURL();
-    if(maps.size>=14)maps.delete(maps.keys().next().value);
+    // Асинхронно кодируем только новую геометрию, без чтения GPU на кадре
+    // перехода. Общий Promise обслужит одновременно созданные линзы.
+    const src=new Promise(resolve=>{
+      c.toBlob(blob=>{
+        if(!blob){resolve('');return;}
+        const reader=new FileReader();
+        reader.onload=()=>resolve(reader.result);
+        reader.onerror=()=>resolve('');
+        reader.readAsDataURL(blob);
+      });
+    });
+    if(maps.size>=32)maps.delete(maps.keys().next().value);
     maps.set(key,src);return src;
   }
   let serial=0,pending=0;
-  function paint(el,entry){
+  async function paint(el,entry){
     const {w,h}=entry;
     if(!el.isConnected||!w||!h||document.body.matches('.glass-lo,.glass-off,.perf-noblur'))return;
+    const size=w+'x'+h;
+    if(entry.size===size&&el.style.getPropertyValue('--lens'))return;
+    const src=await lens(w,h,entry.radius);
+    if(!src||!el.isConnected||surfaces.get(el)!==entry||entry.w!==w||entry.h!==h)return;
     if(!entry.svg){
       const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
       svg.setAttribute('width','0');svg.setAttribute('height','0');svg.setAttribute('aria-hidden','true');
@@ -108,9 +130,8 @@
         '<feDisplacementMap in="SourceGraphic" in2="map" scale="'+entry.strength+'" xChannelSelector="R" yChannelSelector="G"/></filter></defs>';
       document.body.appendChild(svg);entry.svg=svg;
     }
-    const size=w+'x'+h;
     if(entry.size!==size){
-      entry.svg.querySelector('feImage').setAttribute('href',lens(w,h,entry.radius));
+      entry.svg.querySelector('feImage').setAttribute('href',src);
       entry.size=size;
     }
     // Локальный фрагмент (в APK документ содержит <base> с адресом сайта).
@@ -123,7 +144,7 @@
       const el=ev.target,entry=surfaces.get(el);
       if(!entry)continue;
       const r=ev.borderBoxSize?.[0];
-      const w=Math.round((r?.inlineSize||el.offsetWidth)/4)*4,h=Math.round(r?.blockSize||el.offsetHeight);
+      const w=Math.round((r?.inlineSize??el.offsetWidth)/4)*4,h=Math.round(r?.blockSize??el.offsetHeight);
       if(entry.w===w&&entry.h===h)continue;
       const again=entry.w&&entry.h;
       entry.w=w;entry.h=h;
@@ -156,52 +177,53 @@
         forget(el,entry);
       if(!on)return;
       const one=(sel,...params)=>watch(document.querySelector(sel),...params);
-      one('#chatPane .inp-row',26,36,4.5);
-      one('#pinnedBar',22,28,5);
-      one('#reconBanner',22,24,6);
-      one('#sidebar .sb-search-wrap',24,28,4);
-      one('#sidebar .sb-hamburger',24,21,4);
-      one('#sbStoryBtn',24,21,4);
-      one('#spTopbar',18,20,6);
-      one('#typing',20,24,5);
-      one('#scrollDownBtn',28,25,4);
-      one('#sbMenu,.hb-menu',18,23,7);
-      one('#chDropdown',20,22,7);
-      one('#inpWrap .reply-bar',20,24,6);
-      one('#mmMini',29,32,5);
-      one('#slIsl',26,27,6);
-      one('#pxSheet .px-sheet-card',24,22,8);
+      // Как на доке: одна линза на капсулу. У коротких кнопок уменьшаем
+      // смещение, чтобы контур не захватывал фон из соседней кнопки.
+      one('#chatPane .inp-row',26,38,4);
+      one('#sidebar .sb-search-wrap',24,34,4);
+      one('#sidebar .sb-hamburger',24,26,4);
+      one('#peerProfOverlay .pp-hdr',20,32,4);
+      one('#contactsPanel .contacts-panel-hdr',20,32,4);
+      for(const id of ['sbStoryBtn','typing','scrollDownBtn','fabBtn'])watch($(id),25,26,4);
+      for(const id of ['spTopbar','replyBar','pinnedBar','reconBanner','miniCall'])watch($(id),22,32,4);
+      for(const id of ['spMenu','ppMenu','hbMenu','chDropdown','chatCtxMenu','routeMenu','emojiPanel','rxBox'])watch($(id),20,30,6);
+      for(const el of document.querySelectorAll('#fabMenu .fab-menu-item,body>.toast,body>.sp-float-menu'))watch(el,22,29,4);
+      watch($('mmMini'),29,38,4);
+      watch($('slIsl'),26,36,4);
+      watch($('pxSheet')?.querySelector('.px-sheet-card'),24,34,5);
       if(media.matches){
         one('.sdock-glass',33,38,4);
         one('.sdock-ind',29,24,0);
-        one('#chatHdr .ch-pill',26,36,5);
-        one('#chatHdr .ch-back',28,27,5);
-        one('#chActs',26,31,5);
+        one('#chatHdr .ch-pill',26,38,4);
+        one('#chatHdr .ch-back',28,30,4);
+        one('#chActs',26,36,4);
       }else{
-        one('#sidebar',20,23,7);
-        one('#chatHdr',24,34,5);
+        one('#sidebar',20,34,5);
+        one('#chatHdr',24,38,4);
       }
       const top=typeof _spTopPage==='function'&&_spTopPage();
       if(top){
-        watch(top.querySelector('.sp-page-hdr'),20,23,6);
-        watch(top.querySelector('.mx-nav'),30,32,5);
+        watch(top.querySelector('.sp-page-hdr'),20,34,4);
+        watch(top.querySelector('.mx-nav'),30,38,4);
       }
       for(const root of [$('mmFp'),$('pxKara')])if(root){
-        for(const el of root.querySelectorAll('.fp-cap,.fp-hd .fp-ib,.px-kara-ctl button'))watch(el,32,28,4);
+        for(const el of root.querySelectorAll('.fp-cap,.fp-hd .fp-ib,#fpLyB,.px-kara-ctl button'))watch(el,32,36,4);
       }
     });
   }
-  const mounts=new Set(['sDock','slIsl','mmMini','pxSheet','mmFp','pxKara']);
+  const mounts=new Set(['sDock','slIsl','mmMini','pxSheet','mmFp','pxKara','routeMenu','rxBox','ppMenu']);
   const mountObserver=new MutationObserver(records=>{
     for(const rec of records){
       if(rec.target.id==='spPanel'){refresh();return;}
       for(const group of [rec.addedNodes,rec.removedNodes]){
-        for(const node of group)if(mounts.has(node.id)){refresh();return;}
+        for(const node of group)if(mounts.has(node.id)||node.matches?.('.toast,.sp-float-menu')){refresh();return;}
       }
     }
   });
   mountObserver.observe(document.body,{childList:true});
   if($('spPanel'))mountObserver.observe($('spPanel'),{childList:true});
+  const pp=$('peerProfOverlay')?.querySelector('.pp-hdr');
+  if(pp)mountObserver.observe(pp,{childList:true});
   window._glassRefresh=refresh;
   media.addEventListener('change',refresh);
   refresh();

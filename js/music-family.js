@@ -122,7 +122,7 @@ function _famPlOpen(owner,id){
   const items=_famPlItems(owner,p);
   _spPush(esc(p.name),'<div class="mm-page mx-pl" id="famPl"></div>');
   const b=$('famPl');if(!b)return;
-  b.innerHTML=_mxListPage({title:p.name,cover:(items.find(x=>x.coverUrl)||{}).coverUrl,items,src:'fampl:'+owner+':'+id});
+  _mxListPage(b,{title:p.name,cover:(items.find(x=>x.coverUrl)||{}).coverUrl,items,src:'fampl:'+owner+':'+id});
   if(typeof _mxHeroColor==='function')_mxHeroColor((items.find(x=>x.coverUrl)||{}).coverUrl,'#famPl .mx-hero');
   _mmPaintPlay();
 }

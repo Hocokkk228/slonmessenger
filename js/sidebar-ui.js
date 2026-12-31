@@ -66,15 +66,17 @@ function rebuildSidebar(){
 
 function openChat(id){
   if(currentView==='profile')closeProfilePage();
+  const resume=_compactUI&&$('sidebar').classList.contains('open')&&activeChat===id&&_rcView?.id===id;
   activeChat=id;currentView='chat';
   document.querySelectorAll('.sb-item.active').forEach(el=>el.classList.remove('active'));
-  $('si-'+id)?.classList.add('active');
+  if(!_compactUI)$('si-'+id)?.classList.add('active');
   const bw=$('badge-'+id);if(bw)bw.innerHTML='';
   showChatElements(true);
   // try/finally — гарантирует что sidebar закроется на мобильных даже если
   // где-то внутри рендера чата вылетит ошибка (иначе юзер "застревает" в списке чатов)
   try{
-    renderChat(id);
+    if(resume)_updatePinnedBar();
+    else renderChat(id);
     updateChatHeader();
     _updateWindowTitle();
     _gcRenderBar(); // плашка «Идёт групповой звонок» (group-calls.js)
@@ -538,11 +540,21 @@ async function _globalSearchSubscribe(username){
   }catch(e){toast('Ошибка: '+e.message);}
 }
 
-function toggleSidebar(){$('sidebar').classList.toggle('open');$('sbOverlay').classList.toggle('show');}
+function toggleSidebar(open){
+  const show=typeof open==='boolean'?open:!$('sidebar').classList.contains('open');
+  $('sidebar').classList.toggle('open',show);
+  $('sbOverlay').classList.toggle('show',show);
+}
 
-function closeSidebar(){$('sidebar').classList.remove('open');$('sbOverlay').classList.remove('show');setTimeout(()=>{if(typeof _sendRead==='function')_sendRead(activeChat);},300);}
+let _readAfterEntry=0;
+function closeSidebar(){
+  toggleSidebar(false);
+  const id=activeChat;
+  clearTimeout(_readAfterEntry);
+  _readAfterEntry=setTimeout(()=>{if(typeof _sendRead==='function')_sendRead(id);},275);
+}
 
-function backToList(){if(_compactUI)toggleSidebar();}
+function backToList(){if(_compactUI)toggleSidebar(true);}
 
 // Телефон: как в Telegram — при запуске открыт СПИСОК чатов, а не какой-то чат
 function _mobileShowList(){
@@ -633,14 +645,14 @@ function _showContactsList(){
   if(!contacts.length){
     body.innerHTML=`<div class="sb-global-empty">Пока нет контактов — найди кого-то через поиск</div>`;
   }else{
-    body.innerHTML=contacts.map(pid=>{
+    _uiRows(body,contacts,pid=>{
       const av=peerAvatars[pid];
       const badge=peerElephantBadges[pid]?_badge('slon'):'';
       return `<div class="wiz-member-row" onclick="closeContactsPanel();openChat('${pid}')">
         <div class="wiz-member-av">${av?`<img src="${av}">`:_avHtml(pid,peerNames[pid]||pid)}</div>
         <div class="wiz-member-info"><div class="wiz-member-name">${esc(peerNames[pid]||('@'+pid))}${badge}</div></div>
       </div>`;
-    }).join('');
+    },54);
   }
   $('contactsPanel').classList.add('show');
 }

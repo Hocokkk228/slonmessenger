@@ -42,7 +42,7 @@ const _mmDelRec=id=>_mmTx('readwrite',s=>s.delete(id));
 const _mmGetRec=id=>_mmTx('readonly',s=>s.get(id));
 
 // ── загрузка списка: локальные + облачные с других устройств ──
-let _mmUserLoaded=null,_mmCloudPromise=null,_mmCloudUser=null,_mmCloudRevision=0;
+let _mmUserLoaded=null,_mmCloudPromise=null,_mmCloudUser=null,_mmCloudRevision=0,_mmCloudAt=0;
 function _mmCloudKey(u){return 'sl_u_'+u+'_mm_cloud_catalog';}
 function _mmCloudRead(u){try{const rows=JSON.parse(localStorage.getItem(_mmCloudKey(u))||'[]');return Array.isArray(rows)?rows:[];}catch(e){return [];}}
 function _mmCloudMerge(rows){
@@ -67,6 +67,7 @@ function _mmCloudRefresh(u){
       if(myUsername!==u||_mmUserLoaded!==u||revision!==_mmCloudRevision)return;
       if(!Array.isArray(d.tracks))return;
       const rows=d.tracks;
+      _mmCloudAt=Date.now();
       const available=new Set(rows.map(t=>t&&t.id));
       _mm.list=_mm.list.filter(it=>it.local||!it.cid||available.has(it.cid));
       _mm.used=d.used||0;_mm.quota=d.quota||0;
@@ -76,7 +77,6 @@ function _mmCloudRefresh(u){
       for(const it of _mm.list)if(it.local&&!it.cid&&!it.noCloud)_mmUpload(it.id);
       try{_plRemap();}catch(e){}
       if(typeof _mmPaint==='function')_mmPaint();
-      if(typeof _mxRefresh==='function')_mxRefresh();
       setTimeout(()=>{if(myUsername===u)_mmSyncAll();},500);
     }catch(e){}finally{clearTimeout(timeout);}
   })();
@@ -84,7 +84,7 @@ function _mmCloudRefresh(u){
   return request;
 }
 async function _mmLoad(force){
-  if(_mmUserLoaded!==myUsername){_mmDbP=null;_mm.list=[];_mm.loaded=false;_mmUserLoaded=myUsername;_mm.base='';}
+  if(_mmUserLoaded!==myUsername){_mmDbP=null;_mm.list=[];_mm.loaded=false;_mmUserLoaded=myUsername;_mm.base='';_mmCloudAt=0;}
   if(_mm.loaded&&!force)return _mm.list;
   const user=myUsername,local=await _mmGetAll().catch(()=>[]);
   if(user!==myUsername||_mmUserLoaded!==user)return _mm.list;
@@ -261,7 +261,10 @@ function _mmPlayBtns(){
   const playing=!!(_mm.cur&&_pxAudio&&!_pxAudio.paused&&String(_pxAudioId)===_mm.cur.id);
   document.querySelectorAll('[data-mmsrc]').forEach(b=>{
     const on=playing&&_mm.src===b.dataset.mmsrc,st=on?'p':'l';
-    if(b.dataset.st!==st){b.dataset.st=st;b.classList.remove('mm-swap');void b.offsetWidth;b.classList.add('mm-swap');
+    if(b.dataset.st!==st){
+      if(b.dataset.st&&!_reduceMotion.matches&&!document.body.classList.contains('perf-noanim'))
+        b.animate?.([{transform:'scale(.92)'},{transform:'scale(1)'}],{duration:160,easing:'ease-out'});
+      b.dataset.st=st;
       b.innerHTML=on?_MM_ICO.pause+' Пауза':_MM_ICO.play+(_mm.src===b.dataset.mmsrc&&_mm.cur?' Продолжить':' Слушать');}
   });
   document.querySelectorAll('.mm-shuf').forEach(b=>b.classList.toggle('on',!!_mm.shuffle));
@@ -397,12 +400,12 @@ function _mmPaint(){
   const l=_mmFiltered();
   const c=$('mmCloud');
   if(c)c.innerHTML=_mm.list.length?`<span>${_mm.list.length} ${_mmPlural(_mm.list.length)}</span>`+(_mm.quota?`<span>Облако: ${_mmSz(_mm.used)} из ${_mmSz(_mm.quota)}</span><div class="mm-cloud-bar"><i style="width:${Math.min(100,_mm.used/_mm.quota*100).toFixed(1)}%"></i></div>`:''):'';
-  box.innerHTML=l.length?l.map(it=>`<div class="mm-tr${_pxAudioId==='mm_'+it.id?' cur':''}" data-mm="${esc(it.id)}" onclick="_mm.src='lib';_mmPlay('${esc(it.id)}',_mmFiltered().map(x=>x.id))">
+  if(l.length)_uiRows(box,l,it=>`<div class="mm-tr${_pxAudioId==='mm_'+it.id&&_pxAudio&&!_pxAudio.paused?' cur':''}" data-mm="${esc(it.id)}" onclick="_mm.src='lib';_mmPlay('${esc(it.id)}',_mmFiltered().map(x=>x.id))">
       ${it.coverUrl?`<img src="${esc(it.coverUrl)}" alt="" loading="lazy">`:`<span class="mm-cv-none">${_MM_ICO.note}</span>`}
       <div class="mm-tr-t"><b>${esc(it.title)}</b><span>${esc(it.artist||'Неизвестный исполнитель')}${it.dur?' · '+_rcFmt(it.dur*1000):''}</span></div>
       ${_mmStatus(it)}
-      <button class="px-mini" onclick="event.stopPropagation();_mmMenu('${esc(it.id)}')" title="Ещё">${_MM_ICO.more}</button></div>`).join('')
-    :`<div class="px-empty">${_mm.list.length?'Ничего не нашли':'Здесь пока пусто. Добавь свои mp3 — они будут на всех твоих устройствах.'}</div>`;
+      <button class="px-mini" onclick="event.stopPropagation();_mmMenu('${esc(it.id)}')" title="Ещё">${_MM_ICO.more}</button></div>`,62);
+  else box.innerHTML=`<div class="px-empty">${_mm.list.length?'Ничего не нашли':'Здесь пока пусто. Добавь свои mp3 — они будут на всех твоих устройствах.'}</div>`;
   _mmPaintPlay();
 }
 function _mmRowUp(id){const s=document.querySelector(`.mm-tr[data-mm="${CSS.escape(id)}"] .mm-st`);if(s&&_mm.up[id]!=null)s.textContent=_mm.up[id]+'%';}
@@ -832,9 +835,22 @@ function _rgb2hsl(r,g,b){
 // Обложка плейлиста — обложка последнего добавленного трека.
 const _mmPls=()=>{const p=_pxMe();return p.mmPl=p.mmPl||[];};
 const _mmPlById=id=>_mmPls().find(p=>p.id===id);
-const _mmPlItems=p=>(p.tr||[]).map(id=>_mm.list.find(x=>x.id===id||x.cid===id)).filter(Boolean);
+// Одно сопоставление локальных и облачных id вместо полного обхода для каждого трека.
+function _mmByIds(ids){
+  if(!ids?.length)return [];
+  const index=new Map();
+  for(const it of _mm.list){
+    if(!index.has(it.id))index.set(it.id,it);
+    if(it.cid&&!index.has(it.cid))index.set(it.cid,it);
+  }
+  return ids.map(id=>index.get(id)).filter(Boolean);
+}
+const _mmPlItems=p=>_mmByIds(p.tr);
 function _mmPlCover(p,cls){
-  const l=_mmPlItems(p),last=l[l.length-1];
+  let last;
+  for(let i=(p.tr||[]).length-1;i>=0&&!last;i--){
+    const id=p.tr[i];last=_mm.list.find(x=>x.id===id||x.cid===id);
+  }
   return last&&last.coverUrl?`<img class="${cls||''}" src="${esc(last.coverUrl)}" alt="">`:`<span class="mm-cv-none ${cls||''}">${_MM_ICO.note}</span>`;
 }
 function _mmPlSave(){_pxSave(true);}

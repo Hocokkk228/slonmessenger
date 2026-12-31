@@ -217,6 +217,52 @@ let peer=null,myId=null;
 const _compactQuery=matchMedia('(max-width:640px)');
 let _compactUI=_compactQuery.matches;
 _compactQuery.addEventListener('change',e=>{_compactUI=e.matches;});
+
+// Длинный список занимает всю высоту сразу, но DOM нужен только у видимых
+// блоков и на один экран вокруг них. При смене вкладки отключаем наблюдение.
+if(typeof customElements!=='undefined'&&!customElements.get('slon-rows')){
+  customElements.define('slon-rows',class extends HTMLElement{
+    connectedCallback(){
+      if(!this.rows||!this.isConnected)return;
+      const root=this.closest('.mx-body,.contacts-panel-body,.sp-page-body,.mm-pick');
+      this.io=new IntersectionObserver(entries=>{
+        for(const entry of entries){
+          const block=entry.target;
+          if(entry.isIntersecting)this.paint(block);
+          else if(block.firstChild&&!block.contains(document.activeElement)){
+            // Сохраняем реальную высоту с учётом шрифта и масштаба.
+            if(entry.boundingClientRect.height>0)block.style.height=entry.boundingClientRect.height+'px';
+            block.replaceChildren();
+          }
+        }
+      },{root,rootMargin:'420px 0px'});
+      for(const block of this.children)this.io.observe(block);
+    }
+    disconnectedCallback(){this.io?.disconnect();this.io=null;}
+    paint(block){
+      if(block.firstChild)return;
+      block.style.height='';
+      block.innerHTML=this.rows.slice(block.start,block.start+this.size).map(this.renderRow).join('');
+    }
+  });
+}
+let _uiHeight=window.innerHeight;
+window.addEventListener('resize',()=>{_uiHeight=window.innerHeight;},{passive:true});
+function _uiRows(box,rows,renderRow,rowHeight){
+  const size=Math.max(12,Math.ceil((_uiHeight+480)/rowHeight));
+  if(rows.length<=size||typeof IntersectionObserver!=='function'||!window.customElements?.get('slon-rows')){
+    box.innerHTML=rows.map(renderRow).join('');return;
+  }
+  const list=document.createElement('slon-rows');
+  Object.assign(list,{rows,renderRow,size});
+  for(let i=0;i<rows.length;i+=size){
+    const block=document.createElement('div');block.start=i;
+    block.style.height=(Math.min(size,rows.length-i)*rowHeight)+'px';
+    list.append(block);
+  }
+  list.paint(list.firstChild);
+  box.replaceChildren(list);
+}
 let myUsername='';
 let myInternalId='';
 let myPassword=''; // хэш пароля (sha256 hex)

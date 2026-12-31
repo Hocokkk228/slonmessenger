@@ -35,7 +35,7 @@ function _mxLike(id){
     try{window._fbSet(window._fbRef(window._fbDb,'user_music_likes/'+myUsername),L);}catch(e){}
   }
 }
-function _mxLikedItems(){return _mxLikes().map(k=>_mm.list.find(x=>x.id===k||x.cid===k)).filter(Boolean);}
+function _mxLikedItems(){return _mmByIds(_mxLikes());}
 const _mxRecentGet=()=>{try{return JSON.parse(localStorage.getItem('sl_mm_recent_'+myUsername)||'[]');}catch(e){return [];}};
 function _mxRecentAdd(it){
   if(!it)return;const k=_mxKey(it);let r=_mxRecentGet().filter(x=>x!==k);r.unshift(k);r=r.slice(0,24);
@@ -86,14 +86,28 @@ const _mxArtistOf=it=>String(it.artist||'').split(/\s*(?:,|&|\/|;|\bfeat\.?|\bft
 // латинская X вместо кириллической Х, регистр («королевский XVII» ×2) — сводим к одному виду
 const _MX_LOOK={а:'a',в:'b',е:'e',ё:'e',к:'k',м:'m',н:'h',о:'o',р:'p',с:'c',т:'t',у:'y',х:'x'};
 const _mxGKey=s=>String(s||'').normalize('NFKC').replace(/[​-‏⁠﻿­]/g,'').replace(/\s+/g,' ').trim().toLowerCase().replace(/[авеёкмнорстух]/g,c=>_MX_LOOK[c]);
+const _mxIndex=new WeakMap();
 function _mxGroups(kind){
+  // Теги и обложки меняются и на тех же объектах. Проверяем их без повторной
+  // нормализации, группировки и сортировки каждой песни при каждом тапе.
+  const list=_mm.list;
+  let state=_mxIndex.get(list);
+  if(!state||state.items.length!==list.length||list.some((it,i)=>{
+    const saved=state.items[i];
+    return it!==saved.it||it.artist!==saved.artist||it.album!==saved.album||
+      it.coverUrl!==saved.cover||it.friend!==saved.friend;
+  })){
+    state={items:list.map(it=>({it,artist:it.artist,album:it.album,cover:it.coverUrl,friend:it.friend}))};
+    _mxIndex.set(list,state);
+  }
+  if(state[kind])return state[kind];
   const m=new Map();
   for(const it of _mm.list){if(it.friend)continue;
     const name=(kind==='artist'?_mxArtistOf(it):String(it.album||'')).replace(/[​-‏⁠﻿­]/g,'').replace(/\s+/g,' ').trim();if(!name)continue;
     const k=_mxGKey(name);
-    if(!m.has(k))m.set(k,{names:{},items:[]});const g=m.get(k);g.items.push(it);g.names[name]=(g.names[name]||0)+1;}
+    if(!m.has(k))m.set(k,{names:Object.create(null),items:[]});const g=m.get(k);g.items.push(it);g.names[name]=(g.names[name]||0)+1;}
   // показываем самое частое написание
-  return [...m.values()].map(g=>{const name=Object.entries(g.names).sort((a,b)=>b[1]-a[1])[0][0];
+  return state[kind]=[...m.values()].map(g=>{const name=Object.entries(g.names).sort((a,b)=>b[1]-a[1])[0][0];
     return {name,items:g.items,cover:(g.items.find(x=>x.coverUrl)||{}).coverUrl||''};}).sort((a,b)=>b.items.length-a.items.length||a.name.localeCompare(b.name));
 }
 const _mxCv=(url,cls)=>url?`<img class="${cls||''}" src="${esc(url)}" alt="" loading="lazy">`:`<span class="mm-cv-none ${cls||''}">${_MM_ICO.note}</span>`;
@@ -112,6 +126,7 @@ window._mxToggleFullscreen = function(force){
   if (!sidebar) return;
 
   const isFs = typeof force === 'boolean' ? force : !sidebar.classList.contains('mx-fullscreen-active');
+  if(!isFs&&!sidebar.classList.contains('mx-fullscreen-active'))return;
   sidebar.classList.toggle('mx-fullscreen-active', isFs);
   if (spPanel) spPanel.classList.toggle('mx-fullscreen-active', isFs);
   if (page) page.classList.toggle('mx-fullscreen', isFs);
@@ -132,41 +147,76 @@ document.addEventListener('keydown', function(e){
 });
 
 // ── страница «Медиатека» с нижней навигацией ──
-function _spMusic(){
+function _spMusic(musicRoot=false){
   const page=_spPush('Музыка',`<div class="mx" id="mxRoot"><div class="mx-body" id="mxBody"></div>
     <nav class="mx-nav">${[['home','Главная'],['search','Поиск'],['lib','Медиатека']].map(([k,t])=>`<button data-t="${k}" onclick="_mxTab('${k}')">${_MX_ICO[k]}<span>${t}</span></button>`).join('')}</nav></div>`,
-    {right:_mxPushHdrBtns(`<button class="sp-tb-btn" onclick="_mmPlNew()" title="Создать плейлист">${_MM_ICO.plus}</button>`)});
+    {musicRoot,right:_mxPushHdrBtns(`<button class="sp-tb-btn" onclick="_mmPlNew()" title="Создать плейлист">${_MM_ICO.plus}</button>`)});
   page.classList.add('mx-page');
   page._onClose = function(){
     if (typeof _mxToggleFullscreen === 'function') _mxToggleFullscreen(false);
   };
-  _mxS.edit=false;_mxTab('home');
-  _mmFamLoad();
-  _mmLoad(true).then(()=>_mxRefresh()).catch(()=>{});
+  const user=myUsername,ready=_mm.loaded&&_mmUserLoaded===user;
+  const active=()=>page.isConnected&&user===myUsername&&$('spPanel').classList.contains('open');
+  // _mmLoad сбросит чужую медиатеку до первого await при смене аккаунта.
+  if(!ready)_mmLoad().then(()=>{if(active())_mxRefresh();}).catch(()=>{});
+  _mxS.edit=false;_mxTab('home',true);
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    if(!active())return;
+    _mmFamLoad();
+    if(ready&&Date.now()-_mmCloudAt>30000)_mmCloudRefresh(user);
+  }));
   return page;
 };
-function _mxTab(t){
+function _mxTab(t,initial=false){
+  // Док остаётся доступен и в альбоме. Возвращаемся к его корневой странице.
+  if(!initial){
+    const root=$('mxRoot')?.closest('.sp-page');
+    if(!root||!_spStack.includes(root))return;
+    while(_spTopPage()!==root)_spPop(true);
+    if(t===_mxS.tab){$('mxBody')?.scrollTo({top:0,behavior:_reduceMotion.matches?'instant':'smooth'});return;}
+  }
+  const order=['home','search','lib'],dir=order.indexOf(t)>order.indexOf(_mxS.tab)?1:-1;
+  clearTimeout(_mxS.rt);clearTimeout(_mxS.t);
   _mxS.tab=t;window._dockSync?.();
-  document.querySelectorAll('.mx-nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  $('mxRoot')?.querySelectorAll('.mx-nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   const hd=$('mxRoot')?.closest('.sp-page')?.querySelector('.sp-tb-title');
   if(hd)hd.textContent=t==='home'?'Главная':t==='search'?'Поиск':'Медиатека';
+  const b=$('mxBody');
+  if(!initial&&b)b.scrollTop=0;
   _mxRefresh();
-  $('mxBody')?.scrollTo(0,0);
+  if(!initial)_slideIn(b,dir*22);
 }
-function _mxRefresh(){
+function _mxRefresh(soft=false){
   const b=$('mxBody');if(!b)return;
-  if(_mxS.tab==='home')b.innerHTML=_mxHome();
-  else if(_mxS.tab==='search'){if(!b.querySelector('#mxQ')){b.innerHTML=_mxSearchHtml();}_mxSearchRun();}
-  else b.innerHTML=_mxLib();
-  if(_mxS.tab==='lib'&&_mxS.chip==='tracks'){_mmPaint();_mmFamPaint();}
-  _mmPaintPlay();_mmPlayBtns&&_mmPlayBtns();
+  if(_mxS.tab==='search'){
+    b._markup=null;
+    if(!b.querySelector('#mxQ'))b.innerHTML=_mxSearchHtml();
+    _mxSearchRun();return;
+  }
+  const lib=_mxS.tab==='lib',html=lib?_mxLib():_mxHome();
+  const groups=lib&&['art','alb'].includes(_mxS.chip)?_mxGroups(_mxS.chip==='art'?'artist':'album'):null;
+  const tracks=lib&&_mxS.chip==='tracks';
+  if(!soft||b._markup!==html||b._groups!==groups){
+    b._markup=html;b._groups=groups;
+    b.innerHTML=html;
+    if(groups?.length)_uiRows(b.querySelector('.mx-groups'),groups,_mxS.chip==='art'?_mxArtistCard:_mxAlbumCard,100);
+    if(tracks)_mmFamPaint();
+  }
+  if(tracks)_mmPaint();
+  else _mmPaintPlay();
 }
 // карточки
 const _mxCard=(on,cv,title,sub,extra)=>`<div class="mx-card" onclick="${on}">${cv}<div class="mx-card-t"><b>${esc(title)}</b><span>${sub}</span></div>${extra||''}</div>`;
+function _mxArtistCard(g){
+  return _mxCard(`_mxOpenGroup('artist',${esc(JSON.stringify(g.name)).replace(/"/g,'&quot;')})`,_mxArtCv(g),g.name,'Исполнитель · '+_mxN(g.items.length));
+}
+function _mxAlbumCard(g){
+  return _mxCard(`_mxOpenGroup('album',${esc(JSON.stringify(g.name)).replace(/"/g,'&quot;')})`,_mxCv(g.cover),g.name,'Альбом · '+esc(_mxArtistOf(g.items[0])));
+}
 function _mxLib(){
   const chips=[['all','Все'],['pl','Плейлисты'],['art','Исполнители'],['alb','Альбомы'],['tracks','Треки']];
   let h=`<div class="mx-chips">${chips.map(([k,t])=>`<button class="${_mxS.chip===k?'on':''}" onclick="_mxChipGo('${k}')">${t}</button>`).join('')}</div>`;
-  const c=_mxS.chip;
+  const c=_mxS.chip;h+='<div class="mx-list-view">';
   if(c==='all'||c==='pl'){
     if(c==='all')h+=`<div class="mx-imp" onclick="_mxImport()"><div><b>Импортировать треки</b><span>Свои файлы и плейлист списком из Спотифая или Яндекс Музыки</span></div>${_MX_ICO.imp}</div>`;
     h+=`<div class="mx-card mx-liked" onclick="_mxOpenLiked()"><div class="mx-card-t"><b>Любимые треки</b><span>${_mxN(_mxLikedItems().length)}</span></div><span class="mx-liked-cv">${_MX_ICO.heart}</span></div>`;
@@ -175,11 +225,11 @@ function _mxLib(){
   }
   if(c==='all'||c==='art'){
     const A=_mxGroups('artist');
-    h+=A.slice(0,c==='all'?12:500).map(g=>_mxCard(`_mxOpenGroup('artist',${esc(JSON.stringify(g.name)).replace(/"/g,'&quot;')})`,_mxArtCv(g),g.name,'Исполнитель · '+_mxN(g.items.length))).join('');
+    h+=c==='all'?A.slice(0,12).map(_mxArtistCard).join(''):'<div class="mx-groups"></div>';
   }
   if(c==='alb'){
     const A=_mxGroups('album');
-    h+=A.length?A.map(g=>_mxCard(`_mxOpenGroup('album',${esc(JSON.stringify(g.name)).replace(/"/g,'&quot;')})`,_mxCv(g.cover),g.name,'Альбом · '+esc(_mxArtistOf(g.items[0])))).join(''):'<div class="px-empty">Альбомы берутся из тегов треков — у твоих треков их пока нет</div>';
+    h+=A.length?'<div class="mx-groups"></div>':'<div class="px-empty">Альбомы берутся из тегов треков — у твоих треков их пока нет</div>';
   }
   if(c==='tracks'){
     h+=`<div class="mm-top"><button class="wal-btn" onclick="_mmPick()">${_MM_ICO.plus} Добавить треки</button>
@@ -193,7 +243,7 @@ function _mxLib(){
       <div class="sp-hint">Близкие друзья (до 20 человек) могут слушать всю твою музыку целиком.</div>`;
   }
   if(!_mm.list.length&&c!=='tracks')h+=`<div class="mx-empty">${_MM_ICO.note}<b>Здесь будет твоя музыка</b><span>Добавь свои треки — они будут на всех твоих устройствах, с текстом и без интернета.</span><button class="wal-btn" onclick="_mmPick()">${_MM_ICO.plus} Добавить треки</button></div>`;
-  return h;
+  return h+'</div>';
 }
 function _mxImport(){
   _pxSheet(`<div class="px-sh-t">Импорт музыки</div><div class="mm-acts">
@@ -203,7 +253,7 @@ function _mxImport(){
 }
 // ── главная ──
 function _mxHome(){
-  const rec=_mxRecentGet().map(k=>_mm.list.find(x=>x.id===k||x.cid===k)).filter(Boolean);
+  const rec=_mmByIds(_mxRecentGet());
   const h0=new Date().getHours(),hi=h0<5?'Доброй ночи':h0<12?'Доброе утро':h0<18?'Добрый день':'Добрый вечер';
   let h=`<div class="mx-hi">${hi}</div>`;
   if(!_mm.list.length)return h+`<div class="mx-empty">${_MM_ICO.note}<b>Добавь свою музыку</b><span>Файлы с устройства — с текстом, обложками и без интернета.</span><button class="wal-btn" onclick="_mmPick()">${_MM_ICO.plus} Добавить треки</button></div>`;
@@ -289,17 +339,30 @@ function _mxRqDel(i){const r=_mxRq();r.splice(i,1);try{localStorage.setItem('sl_
 // ── строка трека (обложка, название, «скачано», ⋯) ──
 const _mxOnDev=it=>!!(it&&(it.local||it.ncached));
 function _mxTrRow(it,on,extra){
-  return `<div class="mm-tr mx-tr${_pxAudioId==='mm_'+it.id?' cur':''}" data-mm="${esc(it.id)}" onclick="${on}">${_mxCv(it.coverUrl)}
+  return `<div class="mm-tr mx-tr${_pxAudioId==='mm_'+it.id&&_pxAudio&&!_pxAudio.paused?' cur':''}" data-mm="${esc(it.id)}" onclick="${on}">${_mxCv(it.coverUrl)}
     <div class="mm-tr-t"><b>${esc(it.title)}</b><span>${_mxOnDev(it)?`<i class="mx-ok">${_MX_ICO.dlOk}</i>`:''}${esc(it.artist||'Неизвестный исполнитель')}</span></div>
     ${extra||`<button class="px-mini" onclick="event.stopPropagation();_mmMenu('${esc(it.id)}')" title="Ещё">${_MM_ICO.more}</button>`}</div>`;
 }
 
 // ── страница списка: плейлист / любимые / исполнитель / альбом ──
-function _mxListPage(o){
+function _mxPlayRow(row){
+  const view=row.closest('.mx-list');
+  if(!view?._ids)return;
+  _mm.src=view._src;
+  _mmPlay(row.dataset.mm,view._ids.slice());
+}
+function _mxRows(view,items,src,ids,editId){
+  // Очередь хранится один раз на список, независимо от числа строк в DOM.
+  view._ids=ids;view._src=src;
+  if(!items.length){view.innerHTML='<div class="px-empty">Пока пусто</div>';return;}
+  _uiRows(view,items,it=>_mxTrRow(it,'_mxPlayRow(this)',editId?
+    `<button class="px-mini" title="Убрать из плейлиста" onclick="event.stopPropagation();_mmPlRemove('${esc(editId)}','${esc(it.cid||it.id)}')">${_MM_ICO.x}</button>`:null),62);
+}
+function _mxListPage(box,o){
   // o: {title, cover(url), sub, items, src, pid, owner}
   const ids=o.items.map(x=>x.id),idsJ=esc(JSON.stringify(ids)).replace(/"/g,'&quot;');
   const all=o.items.length&&o.items.every(_mxOnDev);
-  return `<div class="mx-hero" style="--hc:${o.hc||'transparent'}">
+  box.innerHTML=`<div class="mx-hero" style="--hc:${o.hc||'transparent'}">
       <div class="mx-hero-cv${o.round?' round':''}">${o.coverHtml||_mxCv(o.cover)}</div>
       <div class="mx-hero-t">${esc(o.title)}</div>
       <div class="mx-hero-s">${o.owner?`<span class="mx-own">${_wallAv?_wallAv(myUsername):''}${esc(typeof _myFullName==='function'&&_myFullName().trim()||myNick||('@'+myUsername))}</span> · `:''}${_mxN(o.items.length)}</div>
@@ -309,13 +372,12 @@ function _mxListPage(o){
       ${o.menu?`<button class="mx-ib" onclick="${o.menu}" title="Ещё">${_MM_ICO.more}</button>`:''}
       <i></i>
       <button class="mx-ib mm-shuf${_mm.shuffle?' on':''}" onclick="_mmShufToggle()" title="Перемешивание">${_MM_ICO.shuffle}</button>
-      <button class="mx-play" data-mmsrc="${esc(o.src)}" onclick="_mmSrcPlay('${esc(o.src)}',${idsJ})">${_MM_ICO.play}</button>
+      <button class="mx-play" data-mmsrc="${esc(o.src)}" onclick="_mmSrcPlay(this.dataset.mmsrc,${idsJ})">${_MM_ICO.play}</button>
     </div>
     ${o.pid?`<div class="mx-edit-row"><button class="mx-pill" onclick="_mxS.edit=!_mxS.edit;_mmPlPagePaint('${esc(o.pid)}')">${_MX_ICO.edit} ${_mxS.edit?'Готово':'Изменить'}</button>${_mxS.edit?`<button class="mx-pill" onclick="_mmPlPickTracks('${esc(o.pid)}')">${_MM_ICO.plus} Добавить треки</button>`:''}</div>`:''}
     ${o.want||''}
-    <div class="mx-list">${o.items.length?o.items.map(it=>_mxTrRow(it,`_mm.src='${esc(o.src)}';_mmPlay('${esc(it.id)}',${idsJ})`,
-        o.pid&&_mxS.edit?`<button class="px-mini" title="Убрать из плейлиста" onclick="event.stopPropagation();_mmPlRemove('${esc(o.pid)}','${esc(it.cid||it.id)}')">${_MM_ICO.x}</button>`:null)).join('')
-      :'<div class="px-empty">Пока пусто</div>'}</div>`;
+    <div class="mx-list"></div>`;
+  _mxRows(box.querySelector('.mx-list'),o.items,o.src,ids,_mxS.edit&&o.pid);
 }
 async function _mxDlAll(ids){
   const items=ids.map(id=>_mmFind(id)).filter(x=>x&&!_mxOnDev(x));
@@ -336,7 +398,7 @@ function _mmPlPagePaint(id){
   const box=$('mmPlPage');if(!box||box.dataset.pl!==id)return;
   const p=_mmPlById(id);if(!p){box.innerHTML='<div class="px-empty">Плейлист удалён</div>';return;}
   const l=_mmPlItems(p),last=l[l.length-1];
-  box.innerHTML=_mxListPage({title:p.name,cover:last&&last.coverUrl,items:l,src:'pl:'+id,pid:id,owner:true,menu:`_mmPlMenu('${esc(id)}')`,
+  _mxListPage(box,{title:p.name,cover:last&&last.coverUrl,items:l,src:'pl:'+id,pid:id,owner:true,menu:`_mmPlMenu('${esc(id)}')`,
     want:p.want&&p.want.length?`<button class="mm-fam-add" onclick="_mmPlRefill('${esc(id)}')">${_MM_ICO.plus} Дособрать из списка <span>ждут ${p.want.length}</span></button>`:''});
   _mxHeroColor(last&&last.coverUrl,'#mmPlPage .mx-hero');
   _mmPaintPlay();
@@ -345,7 +407,7 @@ function _mmPlPagePaint(id){
 function _mxOpenLiked(){
   const page=_spPush('Любимые треки','<div class="mm-page mx-pl" id="mxLiked"></div>',{right:_mxPushHdrBtns()});
   const paint=()=>{const b=$('mxLiked');if(!b)return;const l=_mxLikedItems();
-    b.innerHTML=_mxListPage({title:'Любимые треки',coverHtml:`<span class="mx-liked-cv big">${_MX_ICO.heart}</span>`,items:l,src:'likes',owner:true});_mmPaintPlay();};
+    _mxListPage(b,{title:'Любимые треки',coverHtml:`<span class="mx-liked-cv big">${_MX_ICO.heart}</span>`,items:l,src:'likes',owner:true});_mmPaintPlay();};
   page._paint=paint;paint();
 }
 function _mxOpenGroup(kind,name){
@@ -357,7 +419,7 @@ function _mxOpenGroup(kind,name){
   _spPush(esc(name),'<div class="mm-page mx-pl" id="mxGroup"></div>',{right:_mxPushHdrBtns()});
   const b=$('mxGroup');
   const cv=g.cover;
-  b.innerHTML=_mxListPage({title:name,cover:cv,round:false,items:g.items,src:kind+':'+name});
+  _mxListPage(b,{title:name,cover:cv,round:false,items:g.items,src:kind+':'+name});
   _mxHeroColor(cv,'#mxGroup .mx-hero');_mmPaintPlay();
 }
 
@@ -410,19 +472,15 @@ function _mxOpenArtistProfile(name){
       </button>
       <i></i>
       <button class="mx-ib mm-shuf${_mm.shuffle?' on':''}" onclick="_mmShufToggle()" title="Перемешивание">${_MM_ICO.shuffle}</button>
-      <button class="mx-play" data-mmsrc="artist:${esc(name)}" onclick="_mmSrcPlay('artist:${esc(name)}',${idsJ})">${_MM_ICO.play}</button>
+      <button class="mx-play" data-mmsrc="artist:${esc(name)}" onclick="_mmSrcPlay(this.dataset.mmsrc,${idsJ})">${_MM_ICO.play}</button>
     </div>
 
     <!-- Популярные треки -->
     <div class="mx-h2" style="margin-top:16px;">Популярные треки</div>
-    <div class="mx-list">
-      ${firstTracks.map(it=>_mxTrRow(it,`_mm.src='artist:${esc(name)}';_mmPlay('${esc(it.id)}',${idsJ})`)).join('')}
-    </div>
+    <div class="mx-list"></div>
     ${moreTracks.length ? `
       <div class="mx-art-expand-wrap" id="mxArtMoreWrap">
-        <div class="mx-list">
-          ${moreTracks.map(it=>_mxTrRow(it,`_mm.src='artist:${esc(name)}';_mmPlay('${esc(it.id)}',${idsJ})`)).join('')}
-        </div>
+        <div class="mx-list"></div>
       </div>
       <button class="mx-art-more-btn" id="mxArtMoreBtn" data-orig-text="Показать ещё ${moreTracks.length} треков" onclick="_mxToggleArtistTracks(this)">
         <span>Показать ещё ${moreTracks.length} треков</span>
@@ -458,6 +516,9 @@ function _mxOpenArtistProfile(name){
   `;
 
   b.innerHTML=h;
+  _mxRows(b.querySelector('.mx-list'),firstTracks,'artist:'+name,ids);
+  const more=b.querySelector('#mxArtMoreWrap');
+  if(more)more._fill=()=>_mxRows(more.querySelector('.mx-list'),moreTracks,'artist:'+name,ids);
   _mxHeroColor(cv,'#mxGroup .mx-hero');
   _mmPaintPlay();
 }
@@ -465,6 +526,8 @@ function _mxOpenArtistProfile(name){
 function _mxToggleArtistTracks(btn){
   const wrap=$('mxArtMoreWrap');if(!wrap||!btn)return;
   const isExp=wrap.classList.toggle('expanded');
+  if(isExp&&wrap._fill){wrap._fill();wrap._fill=null;}
+  if(isExp)_slideIn(wrap,16);
   btn.classList.toggle('expanded',isExp);
   const span=btn.querySelector('span');
   if(span){
@@ -486,8 +549,8 @@ function _slonWaveToggleArtistQuick(name, btn){
 }
 
 function _mxOpenAllArtists(){
-  _mxChipGo('art');
-  while(typeof _spPop==='function'&&$('mxGroup'))_spPop();
+  _mxTab('lib');
+  if(_mxS.tab==='lib')_mxChipGo('art');
 }
 
 // ════════ SLON Волна: персональный умный микс любимых артистов ════════
@@ -559,8 +622,10 @@ function _slonWavePause(){
 function _slonWaveUpdateBtn(){
   const btn=$('slonWavePlayBtn');
   const card=$('mxWaveCard');
-  const isPlaying=_mm.src==='slon_wave'&&_pxAudio&&!_pxAudio.paused;
+  const isPlaying=!!(_mm.src==='slon_wave'&&_pxAudio&&!_pxAudio.paused);
+  if(btn&&btn._playing===isPlaying)return;
   if(btn){
+    btn._playing=isPlaying;
     btn.innerHTML=isPlaying
       ?'<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/></svg>'
       :'<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>';
@@ -586,7 +651,7 @@ if(typeof _mmHook==='function'){
     _origMmHook.apply(this,arguments);
     if(_pxAudio&&!_pxAudio._slonWaveHooked){
       _pxAudio._slonWaveHooked=true;
-      ['play','pause','ended','timeupdate'].forEach(ev=>_pxAudio.addEventListener(ev,_slonWaveUpdateBtn));
+      ['play','pause','ended'].forEach(ev=>_pxAudio.addEventListener(ev,_slonWaveUpdateBtn));
     }
   };
 }
@@ -977,7 +1042,9 @@ function _slonWaveSaveAndPlay(){
 };}
 // перерисовка открытых страниц после изменений
 {const f=_mmPaint;_mmPaint=function(){const r=f.apply(this,arguments);if($('mxBody')&&_mxS.tab!=='search'&&!(_mxS.tab==='lib'&&_mxS.chip==='tracks')){clearTimeout(_mxS.rt);_mxS.rt=setTimeout(()=>{if(_mxS.tab!=='search')_mxRefreshSoft();},120);}const lk=$('mxLiked');if(lk){const pg=lk.closest('.sp-page');pg&&pg._paint&&pg._paint();}return r;};}
-function _mxRefreshSoft(){const b=$('mxBody');if(!b)return;const y=b.scrollTop;if(_mxS.tab==='home')b.innerHTML=_mxHome();else if(_mxS.tab==='lib'&&_mxS.chip!=='tracks')b.innerHTML=_mxLib();b.scrollTop=y;_mmPaintPlay();}
+function _mxRefreshSoft(){
+  if(_mxS.tab==='home'||(_mxS.tab==='lib'&&_mxS.chip!=='tracks'))_mxRefresh(true);
+}
 
 // ── очередь ──
 function _mxQueue(){
@@ -1055,14 +1122,18 @@ const _MX_CHIPS=['all','pl','art','alb','tracks'];
 function _mxChipGo(k){
   if(k===_mxS.chip)return;
   const dir=_MX_CHIPS.indexOf(k)>_MX_CHIPS.indexOf(_mxS.chip)?1:-1;
-  _mxS.chip=k;_mxS.chipDir=dir;_mxRefresh();
   const b=$('mxBody');if(!b)return;
-  const chips=b.querySelector('.mx-chips');
-  // только ряд чипов (scrollIntoView крутил и сайдбар с overflow:hidden — панель съезжала влево и обрезалась)
-  const on=chips&&chips.querySelector('.on');
-  if(on)chips.scrollTo({left:on.offsetLeft-(chips.clientWidth-on.offsetWidth)/2,behavior:'smooth'});
-  ['sidebar','spPanel'].forEach(id=>{const e=$(id);if(e&&e.scrollLeft)e.scrollLeft=0;});   // если уже успело съехать
-  [...b.children].forEach(el=>{if(el===chips)return;el.classList.remove('mx-in-l','mx-in-r');void el.offsetWidth;el.classList.add(dir>0?'mx-in-r':'mx-in-l');});
+  const left=b.querySelector('.mx-chips')?.scrollLeft||0;
+  b.scrollTop=0;
+  _mxS.chip=k;_mxRefresh();
+  _slideIn(b.querySelector('.mx-list-view'),dir*22);
+  const chips=b.querySelector('.mx-chips'),on=chips?.querySelector('.on');
+  if(on)requestAnimationFrame(()=>{
+    if(!chips.isConnected)return;
+    const x=on.offsetLeft-(chips.clientWidth-on.offsetWidth)/2;
+    chips.scrollLeft=left;
+    chips.scrollTo({left:x,behavior:_reduceMotion.matches?'instant':'smooth'});
+  });
 }
 
 

@@ -131,16 +131,28 @@ function _spPush(title,bodyHtml,opts={}){
     </div>
     <div class="sp-page-body">${bodyHtml}</div>${opts.fab||''}`;
   // Предыдущий экран уезжает влево и темнеет
-  (_spStack[_spStack.length-1]||$('spBase')).classList.add('sp-behind');
+  if(opts.musicRoot)page._musicRoot=true;
+  else (_spStack[_spStack.length-1]||$('spBase')).classList.add('sp-behind');
+  // Первая страница едет вместе с панелью. Для следующей не форсируем layout.
+  page.classList.add('in');
   panel.appendChild(page);
   _spStack.push(page);
-  void page.offsetWidth;
-  page.classList.add('in');
+  if(panel.classList.contains('open'))_slideIn(page,opts.musicRoot?22:100,'%');
   return page;
 }
 
+const _reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+function _slideIn(el,dx,unit='px'){
+  if(!el?.animate||_reduceMotion.matches||document.body.classList.contains('perf-noanim'))return;
+  el._slide?.cancel();
+  el._slide=el.animate([{transform:'translate3d('+dx+unit+',0,0)',opacity:unit==='%'&&dx===100?1:.64},
+    {transform:'translate3d(0,0,0)',opacity:1}],{duration:unit==='%'?255:185,easing:'cubic-bezier(.22,.78,.22,1)'});
+}
+
 function _spPop(instant){
+  if(!instant&&_spTopPage()?._musicRoot){closeMyProfilePanel();return;}
   const page=_spStack.pop();if(!page)return;
+  page._slide?.cancel();
   // Страница может держать ресурсы (камера, микрофон, анимация) — освобождаем
   try{page._onClose?.();}catch(e){}
   const under=_spStack[_spStack.length-1]||$('spBase');
@@ -148,12 +160,16 @@ function _spPop(instant){
   if(instant){page.remove();return;}
   page.classList.remove('in');
   window._dockSync?.();
-  setTimeout(()=>page.remove(),420);
+  setTimeout(()=>page.remove(),285);
   // Базовый экран мог устареть (имя, фон и т.п.)
   if(!_spStack.length)_spRender(true);
 }
 
-function _spPopAll(){while(_spStack.length)_spPop(true);$('spBase')?.classList.remove('sp-behind');}
+function _spPopAll(){
+  while(_spStack.length)_spPop(true);
+  $('spPanel')?.querySelectorAll(':scope > .sp-page:not(.in)').forEach(p=>p.remove());
+  $('spBase')?.classList.remove('sp-behind');
+}
 function _spTopPage(){return _spStack[_spStack.length-1]||null;}
 
 // Заголовок секции над карточкой (как «Privacy», «Channel» в Telegram)
@@ -169,12 +185,26 @@ function _spCheckRow(on,title,sub,onclick,disabled){
 Object.assign(_SP_ICONS,{back:'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z'});
 
 // ── ОТКРЫТИЕ / ЗАКРЫТИЕ ПАНЕЛИ ──
+// Из дока музыка открывается сразу первым экраном, без сборки профиля под ней.
+function _spDockMusic(){
+  const panel=$('spPanel');if(!panel)return;
+  if(panel.classList.contains('open')&&_spTopPage()?._musicRoot)return;
+  clearTimeout(_spCloseTimer);
+  _spPopAll();
+  panel.classList.add('music-root');
+  _spMusic(true);
+  panel.classList.add('open');panel.setAttribute('aria-hidden','false');
+  $('sidebar').classList.add('sp-open');
+}
 function openMyProfilePanel(){
   const panel=$('spPanel');if(!panel)return;
   clearTimeout(_spCloseTimer);
   _spPopAll();
+  panel.classList.remove('music-root');
   _spRender();
-  $('spScroll').scrollTop=0;
+  const scroll=$('spScroll');if(scroll)requestAnimationFrame(()=>{
+    if(panel.classList.contains('open')&&!_spTopPage())scroll.scrollTo({top:0,behavior:'instant'});
+  });
   $('spTopbar').classList.remove('solid');
   // На мобильном сайдбар — выезжающая шторка: сначала показываем её
   if(_compactUI&&!$('sidebar').classList.contains('open'))toggleSidebar();
@@ -189,11 +219,11 @@ function closeMyProfilePanel(){
   panel.classList.remove('open');panel.setAttribute('aria-hidden','true');
   $('sidebar').classList.remove('sp-open');
   _spCloseMenu();
-  _spCloseTimer=setTimeout(_spPopAll,420);
+  _spCloseTimer=setTimeout(()=>{_spPopAll();panel.classList.remove('music-root');},285);
   $('bn-chats')?.classList.add('active');$('bn-profile')?.classList.remove('active');
 }
 
-function _spRefresh(){if($('spPanel')?.classList.contains('open'))_spRender(true);}
+function _spRefresh(){if($('spPanel')?.matches('.open:not(.music-root)'))_spRender(true);}
 
 function _myFullName(){return (myNick||'')+(myLastName?' '+myLastName:'');}
 

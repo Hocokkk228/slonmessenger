@@ -4,14 +4,23 @@
 // На ПК ничего не меняется.
 (function(){
   const mob=()=>_compactUI;
-  let x0=0,y0=0,dx=0,drag=false,locked=false,t0=0;
+  let x0=0,y0=0,dx=0,drag=false,locked=false,t0=0,frame=0,width=0;
   const chat=()=>document.getElementById('chatPane'),sb=()=>document.getElementById('sidebar');
+  const shade=document.createElement('div');shade.className='nav-shade';sb()?.append(shade);
+  function move(){
+    frame=0;
+    const p=Math.min(1,dx/width);
+    chat().style.transform='translate3d('+dx+'px,0,0)';
+    sb().style.transform='translate3d('+(-18+18*p)+'%,0,0)';
+    shade.style.opacity=String(.34*(1-p));
+  }
   document.addEventListener('touchstart',e=>{
+    if(e.touches.length!==1){end(e);return;}
     if(!mob()||sb()?.classList.contains('open'))return;
     const t=e.touches[0],c=chat();if(!c||!c.contains(e.target))return;
     // не мешаем горизонтальным штукам внутри чата (ползунки, прокрутка по горизонтали, меню)
     if(e.target.closest('input[type=range],.mx-row,.mx-chips,.st-bar,.ctx-menu,.emoji-panel,.cs-overlay,#callScreen'))return;
-    x0=t.clientX;y0=t.clientY;dx=0;drag=true;locked=false;t0=Date.now();
+    x0=t.clientX;y0=t.clientY;dx=0;drag=true;locked=false;t0=Date.now();width=window.innerWidth;
   },{passive:true});
   document.addEventListener('touchmove',e=>{
     if(!drag)return;
@@ -22,21 +31,21 @@
       if(ddx>14&&ddx>Math.abs(ddy)*1.4){locked=true;chat().classList.add('mnav-drag');sb().classList.add('mnav-drag');}
       else return;
     }
-    dx=Math.max(0,ddx);
-    const w=window.innerWidth,p=Math.min(1,dx/w);
-    chat().style.transform='translateX('+dx+'px)';
-    sb().style.transform='translateX('+(-25+25*p)+'%)';
-    sb().style.setProperty('--mnav-dim',String(.45*(1-p)));
+    dx=Math.min(width,Math.max(0,ddx));
+    if(!frame)frame=requestAnimationFrame(move);
   },{passive:true});
   const end=e=>{
     if(!drag)return;drag=false;
+    if(frame){cancelAnimationFrame(frame);frame=0;}
+    if(!locked)return;
+    locked=false;
     const c=chat(),s=sb();if(!c||!s)return;
     c.classList.remove('mnav-drag');s.classList.remove('mnav-drag');
-    c.style.transform='';s.style.transform='';s.style.removeProperty('--mnav-dim');
-    if(!locked)return;
+    c.style.transform='';s.style.transform='';shade.style.opacity='';
     const fast=dx>50&&Date.now()-t0<250;
-    if(e.type==='touchend'&&(dx>window.innerWidth*0.33||fast))backToList();
+    if(e.type==='touchend'&&(dx>width*0.33||fast))backToList();
   };
+  _compactQuery.addEventListener('change',end);
   document.addEventListener('touchend',end,{passive:true});
   document.addEventListener('touchcancel',end,{passive:true});
 })();
@@ -51,8 +60,9 @@ function _tabGo(t){
     if(t==='contacts')_showContactsList();
     return;
   }
+  if(t==='music'&&typeof _spMusic==='function'){_spDockMusic();return;}
+  if($('spPanel').classList.contains('open')&&!_spTopPage())return;
   openMyProfilePanel();
-  if(t==='music'&&typeof _spMusic==='function')_spMusic();
 }
 
 // При повороте телефона меняется владелец прокрутки. Узлы и их события сохраняем.
