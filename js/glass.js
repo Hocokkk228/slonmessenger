@@ -112,32 +112,49 @@
     if(maps.size>=32)maps.delete(maps.keys().next().value);
     maps.set(key,src);return src;
   }
+  // Одинаковые кнопки делят один SVG и карту. Удаляем определение,
+  // как только последний элемент скрылся, сменил размер или закрылся.
+  const filters=new Map();
   let serial=0,pending=0;
+  function release(el,entry){
+    const f=entry.filter;
+    if(!f)return;
+    entry.filter=null;
+    el.style.removeProperty('--lens');
+    if(--f.refs===0){filters.delete(f.key);f.svg.remove();}
+  }
+  function makeFilter(key,strength,src){
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('width','0');svg.setAttribute('height','0');svg.setAttribute('aria-hidden','true');
+    svg.style.position='absolute';
+    const id='slonLens'+(++serial);
+    svg.innerHTML='<defs><filter id="'+id+'" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">'+
+      '<feImage width="100%" height="100%" preserveAspectRatio="none" result="map"/>'+
+      '<feDisplacementMap in="SourceGraphic" in2="map" scale="'+strength+'" xChannelSelector="R" yChannelSelector="G"/></filter></defs>';
+    svg.querySelector('feImage').setAttribute('href',src);
+    document.body.appendChild(svg);
+    // В APK <base> указывает на сайт, а SVG находится в локальном документе.
+    const ref=new URL(location.href);ref.hash=id;
+    const f={key,svg,url:'url("'+ref.href+'")',refs:0};
+    filters.set(key,f);
+    return f;
+  }
   async function paint(el,entry){
-    const {w,h}=entry;
+    const {w,h,strength,blur}=entry;
     if(!el.isConnected||!w||!h||document.body.matches('.glass-lo,.glass-off,.perf-noblur'))return;
-    const size=w+'x'+h;
-    if(entry.size===size&&el.style.getPropertyValue('--lens'))return;
-    const src=await lens(w,h,entry.radius);
-    if(!src||!el.isConnected||surfaces.get(el)!==entry||entry.w!==w||entry.h!==h)return;
-    if(!entry.svg){
-      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-      svg.setAttribute('width','0');svg.setAttribute('height','0');svg.setAttribute('aria-hidden','true');
-      svg.style.position='absolute';
-      entry.id='slonLens'+(++serial);
-      svg.innerHTML='<defs><filter id="'+entry.id+'" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">'+
-        '<feImage width="100%" height="100%" preserveAspectRatio="none" result="map"/>'+
-        '<feDisplacementMap in="SourceGraphic" in2="map" scale="'+entry.strength+'" xChannelSelector="R" yChannelSelector="G"/></filter></defs>';
-      document.body.appendChild(svg);entry.svg=svg;
+    const radius=Math.min(entry.radius,w/2,h/2);
+    const key=w+'x'+h+'r'+radius+'s'+strength;
+    if(entry.filter?.key===key)return;
+    let filter=filters.get(key);
+    if(!filter){
+      const src=await lens(w,h,radius);
+      if(!src||!el.isConnected||surfaces.get(el)!==entry||entry.w!==w||entry.h!==h||entry.filter?.key===key)return;
+      filter=filters.get(key)||makeFilter(key,strength,src);
     }
-    if(entry.size!==size){
-      entry.svg.querySelector('feImage').setAttribute('href',src);
-      entry.size=size;
-    }
-    // Локальный фрагмент (в APK документ содержит <base> с адресом сайта).
-    const ref=new URL(location.href);ref.hash=entry.id;
-    const filter=(entry.blur?'blur('+entry.blur+'px) saturate(1.25)':'saturate(1.15)')+' url("'+ref.href+'")';
-    if(el.style.getPropertyValue('--lens')!==filter)el.style.setProperty('--lens',filter);
+    release(el,entry);
+    entry.filter=filter;
+    filter.refs++;
+    el.style.setProperty('--lens',(blur?'blur('+blur+'px) saturate(1.25)':'saturate(1.15)')+' '+filter.url);
   }
   const observer=new ResizeObserver(entries=>{
     for(const ev of entries){
@@ -150,20 +167,19 @@
       entry.w=w;entry.h=h;
       clearTimeout(entry.timer);
       if(!w||!h||h<24||w<24||w*h>850000||el.classList.contains('mx-fullscreen-active')){
-        el.style.removeProperty('--lens');continue;
+        release(el,entry);continue;
       }
       // Перетягивание границы окна, набор многострочного сообщения, анимация острова.
       if(again)entry.timer=setTimeout(()=>paint(el,entry),95);else paint(el,entry);
     }
   });
-  function watch(el,radius,strength,blur){
+  function watch(el,radius,strength=38,blur=4){
     if(!el||surfaces.has(el))return;
     surfaces.set(el,{radius,strength,blur});
     observer.observe(el,{box:'border-box'});
   }
   function forget(el,record){
-    clearTimeout(record.timer);observer.unobserve(el);record.svg?.remove();
-    el.style.removeProperty('--lens');surfaces.delete(el);
+    clearTimeout(record.timer);observer.unobserve(el);release(el,record);surfaces.delete(el);
   }
   // Наблюдаем постоянные панели и корни всплывающих окон. Никаких подписок
   // на строки переписки, тексты песен и список треков.
@@ -177,6 +193,9 @@
         forget(el,entry);
       if(!on)return;
       const one=(sel,...params)=>watch(document.querySelector(sel),...params);
+      const many=(root,sel,...params)=>{
+        if(root)for(const el of root.querySelectorAll(sel))watch(el,...params);
+      };
       // Как на доке: одна линза на капсулу. У коротких кнопок уменьшаем
       // смещение, чтобы контур не захватывал фон из соседней кнопки.
       one('#chatPane .inp-row',26,38,4);
@@ -184,11 +203,35 @@
       one('#sidebar .sb-hamburger',24,26,4);
       one('#peerProfOverlay .pp-hdr',20,32,4);
       one('#contactsPanel .contacts-panel-hdr',20,32,4);
+      many($('chInfoOverlay'),'.ci-hdr,.sp-float-menu',20,32);
+      many($('gcScreen'),'.gc-top-btn,#gcCamBtn',28,26);
+      watch($('gcJoinBar'),22,32);
+      watch($('gcIncoming'),20,32);
       for(const id of ['sbStoryBtn','typing','scrollDownBtn','fabBtn'])watch($(id),25,26,4);
       for(const id of ['spTopbar','replyBar','pinnedBar','reconBanner','miniCall'])watch($(id),22,32,4);
       for(const id of ['spMenu','ppMenu','hbMenu','chDropdown','chatCtxMenu','routeMenu','emojiPanel','rxBox'])watch($(id),20,30,6);
-      for(const el of document.querySelectorAll('#fabMenu .fab-menu-item,body>.toast,body>.sp-float-menu'))watch(el,22,29,4);
-      watch($('mmMini'),29,38,4);
+      many($('fabMenu'),'.fab-menu-item',22,29);
+      many($('spPanel'),':scope > .sp-float-menu',14,30,6);
+      for(const el of document.body.children){
+        if(el.matches('.toast,.msg-menu-popup,.sp-float-menu'))watch(el,20,30);
+        if(el.matches('.slcf-wrap'))watch(el.querySelector('.slcf-box'),16,30,6);
+      }
+      one('#arcPanel .sp-page-hdr',20,34);
+      watch($('mbox'),18,32,6);
+      watch($('vrMini'),16,32);
+      watch($('ltBadge'),24,32);
+      watch($('fxWho'),22,32);
+      for(const id of ['spHero','peerProfHero'])many($(id),'.px-track,.prof-id-pill',14,30);
+      many($('usernameOverlay'),'.auth-glass,.auth-field',24);
+      many($('callScreen'),'.cs-x-btn,.cs-type-pill,.vid-overlay-btn:not(.end),.cbtn:not(.end),.call-peer-mute',30,26);
+      many($('vrScreen'),'.cbtn:not(.end)',30,26);
+      one('.prof-av2-cam',15,22);
+      many($('stEd'),'.st-ib',20,26);
+      watch($('stCap'),22);
+      watch($('stEmoji'),18,30,6);
+      many($('stView'),'.st-ib,.st-v-nav',22,26);
+      watch($('stVCap'),12,30);
+      watch($('mmMini'),29);
       watch($('slIsl'),26,36,4);
       watch($('pxSheet')?.querySelector('.px-sheet-card'),24,34,5);
       if(media.matches){
@@ -206,22 +249,24 @@
         watch(top.querySelector('.sp-page-hdr'),20,34,4);
         watch(top.querySelector('.mx-nav'),30,38,4);
       }
-      for(const root of [$('mmFp'),$('pxKara')])if(root){
-        for(const el of root.querySelectorAll('.fp-cap,.fp-hd .fp-ib,#fpLyB,.px-kara-ctl button'))watch(el,32,36,4);
-      }
+      many($('mmFp'),'.fp-cap',30);
+      many($('mmFp'),'.fp-hd .fp-ib,#fpLyB',20,26);
+      many($('pxKara'),'.px-kara-x,.px-kara-ctl button:not(.px-kara-pp)',20,26);
     });
   }
-  const mounts=new Set(['sDock','slIsl','mmMini','pxSheet','mmFp','pxKara','routeMenu','rxBox','ppMenu']);
+  const mounts=new Set(['sDock','slIsl','mmMini','pxSheet','mmFp','pxKara','routeMenu','rxBox','ppMenu',
+    'stEd','stView','ltBadge','fxWho','gcScreen','gcIncoming','gcJoinBar']);
   const mountObserver=new MutationObserver(records=>{
     for(const rec of records){
-      if(rec.target.id==='spPanel'){refresh();return;}
+      if(rec.target.id==='spPanel'||rec.target.id==='chInfoOverlay'){refresh();return;}
       for(const group of [rec.addedNodes,rec.removedNodes]){
-        for(const node of group)if(mounts.has(node.id)||node.matches?.('.toast,.sp-float-menu')){refresh();return;}
+        for(const node of group)if(mounts.has(node.id)||node.matches?.('.toast,.sp-float-menu,.msg-menu-popup,.slcf-wrap,.px-track,.prof-id-pill,.auth-sec')){refresh();return;}
       }
     }
   });
   mountObserver.observe(document.body,{childList:true});
-  if($('spPanel'))mountObserver.observe($('spPanel'),{childList:true});
+  for(const el of [$('spPanel'),$('spHero'),$('peerProfHero'),$('chInfoOverlay'),$('chatPane'),$('usernameOverlay')?.querySelector('.username-card')])
+    if(el)mountObserver.observe(el,{childList:true});
   const pp=$('peerProfOverlay')?.querySelector('.pp-hdr');
   if(pp)mountObserver.observe(pp,{childList:true});
   window._glassRefresh=refresh;

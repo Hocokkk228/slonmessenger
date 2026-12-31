@@ -23,6 +23,7 @@ async function setup(browser) {
   await ctx.routeWebSocket('**/*', ws => ws.close());
   await ctx.route('**/*', route => {
     const u = route.request().url();
+    if (u.startsWith('blob:'+url)) return route.continue();
     if (!u.startsWith(url)) return route.abort();
     const file = new URL(u).pathname.slice(1).replace(/^site\//,'');
     if (!file) {
@@ -429,10 +430,12 @@ async function profile(page){
   for(const info of [byName,byPaint])console.log(Object.entries(info).sort((a,b)=>b[1]-a[1]).slice(0,13));
 }
 (async()=>{
-  const browser=await chromium.launch({channel:'chrome',headless:true});
+  const browser=process.env.WEBKIT ? await require('playwright').webkit.launch()
+    : await chromium.launch({channel:process.env.PW_CHANNEL==='bundled'?undefined:'chrome',headless:true});
   try{
     const {page,errors}=await setup(browser);
-    if(process.env.LOOKS)await require('./ui-looks.cjs')(page,{shot,width});
+    if(process.env.GLASS_CHECK)await require('./ui-glass.cjs')(page,{shot,mobile});
+    else if(process.env.LOOKS)await require('./ui-looks.cjs')(page,{shot,width});
     else if(process.env.NAV_CHECK)await require('./ui-navigation.cjs')(page);
     else if(process.env.TRANSITIONS)await require('./ui-transitions.cjs')(page);
     else if(process.env.OPTICS)await optics(page);

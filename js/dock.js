@@ -115,7 +115,7 @@
     const el=document.getElementById(id);
     if(el)screens.observe(el,{attributes:true,attributeFilter:['class'],childList:id==='spPanel'});
   }
-  const overlays=new Set(['mmFp','pxKara','lgGate','updAsk','lgDoc','bgAsk']);
+  const overlays=new Set(['mmFp','pxKara','stEd','stView','lgGate','updAsk','lgDoc','bgAsk']);
   new MutationObserver(records=>{
     for(const r of records)for(const nodes of [r.addedNodes,r.removedNodes]){
       for(const node of nodes)if(overlays.has(node.id)){schedule();return;}
