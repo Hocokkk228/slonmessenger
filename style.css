@@ -5235,6 +5235,50 @@ button .look-glyph{fill:none}
   .lk-card:active,.lk-card:hover .lk-image{transform:none}
 }
 
+/* На коротком экране примерка и каталог помещаются рядом над доком. */
+@media(min-width:480px) and (max-width:640px) and (min-height:320px) and (max-height:510px){
+  body:not(.mm-mini-on){
+    .look-page>.sp-page-body{
+      --lk-side:10px;display:grid;grid-template-columns:40% minmax(0,1fr);
+      grid-template-rows:46px minmax(0,1fr);overflow:hidden;
+      padding-bottom:calc(94px + var(--sab))!important
+    }
+    .look-page .lk-sections{grid-area:1/1;position:relative;padding-right:2px;gap:3px}
+    .look-page #lkTools{grid-area:1/2;min-width:0;padding-bottom:0}
+    .look-page .lk-stage{grid-area:2/1;height:auto;margin:2px 0 0 var(--lk-side);border-radius:16px}
+    .look-page #lkScroll{grid-area:2/2;min-width:0;min-height:0;overflow:auto;padding-bottom:10px}
+    .look-page .lk-person{padding:0 6% 0 11%;gap:12%}
+    .look-page .lk-caption{margin-top:0;max-width:45%;overflow:hidden}
+    .look-page .lk-tabs button{font-size:12px;padding:0 8px;gap:4px}
+    .look-page:not(.lk-expanded) .lk-tabs button:not([aria-pressed=true]) .lk-icon{display:none}
+    .look-page .lk-tabs button .lk-icon{width:15px;height:15px}
+    .lk-person .lk-caption strong{font-size:13px}
+    .look-page .lk-person .sp-cust-av{width:min(28cqw,49cqh);height:min(28cqw,49cqh)}
+    #spCustPrev:is(:has(.lk-paper.active),[data-look-fx="souls"]) .lk-person{
+      flex-direction:row;align-items:center;justify-content:flex-start;gap:0
+  }
+    #spCustPrev:is(:has(.lk-paper.active),[data-look-fx="souls"]) .lk-caption{display:none}
+    #spCustPrev:is(:has(.lk-paper.active),[data-look-fx="souls"]) .sp-cust-av{
+      width:min(28cqw,49cqh);height:min(28cqw,49cqh);margin:0
+  }
+    .lk-stage #lkHint,.lk-stage button#lkTry{font-size:10px;height:26px;padding:0 7px;right:43px}
+    .lk-stage button#lkReplay{height:27px;width:27px;right:7px}
+    .lk-view{right:5px;gap:0}
+    .look-page .lk-view button{width:26px;height:26px}
+    .look-page #lkGrid:not([data-kind="plate"]){--cols:3;--label-h:34px;--lk-gap:7px}
+    .look-page #lkGrid:not([data-kind="plate"]) .lk-card{height:clamp(82px,calc(100dvh - var(--sat) - var(--sab) - 203px),139px)}
+    .look-page #lkGrid :is(.lk-visual,.lk-swatch){min-height:0}
+    #lkGrid[data-kind="frame"] .lk-dummy{width:min(43%,max(26px,calc((100dvh - var(--sat) - var(--sab) - 237px)*.57)));margin-top:0}
+    #lkGrid[data-kind="set"] .lk-dummy{margin-right:20%;margin-top:4%;width:min(36%,max(25px,calc((100dvh - var(--sat) - var(--sab) - 237px)*.56)))}
+    .look-page .lk-card .lk-label{font-size:10.5px;padding:1px 5px 5px}
+    .look-page #lkGrid .lk-card .lk-fav{width:26px;height:26px;right:4px;top:4px}
+    .look-page #lkGrid .lk-card .lk-paid{width:23px;height:23px;left:5px;top:5px}
+    .look-page.lk-expanded .lk-sections{grid-area:1/1/-1/-1;min-height:0}
+    .look-page.lk-expanded .lk-tabs{max-height:100%}
+    .look-page.lk-expanded #lkScroll{display:none}
+    .look-page .sp-page-body:has(#lkStage[hidden]) :is(.lk-sections,#lkScroll){grid-column:1/-1}
+  }
+}
 /* Локальная палитра мессенджера независима от шапки собеседника и его обоев. */
 body[data-skin]{
   --bg1:color-mix(in srgb,var(--look-tone) 56%,#070910);

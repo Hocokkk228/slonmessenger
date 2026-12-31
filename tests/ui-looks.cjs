@@ -131,6 +131,24 @@ module.exports=async function testLooks(page,{shot,width}){
   await page.waitForFunction(()=>$('lkAvatar').querySelector('.avf-jaws.look-live'));
   assert.ok(await read(()=>$('lkAvatar').getAnimations({subtree:true}).some(a=>a.animationName==='jawBite')));
   await shot(page,'jaws');
+  if(width===390){
+    const saved=page.viewportSize();
+    for(const [w,h] of [[480,320],[560,344],[640,360]]){
+      await page.setViewportSize({width:w,height:h});
+      await page.waitForTimeout(300);
+      const landscape=await read(()=>{
+        const bounds=el=>el.getBoundingClientRect();
+        const stage=bounds($('lkStage')),grid=bounds($('lkScroll')),dock=bounds($('sDock'));
+        const first=$('lkGrid').querySelector('article');
+        return [stage.right<=grid.left,stage.bottom<=dock.top,grid.bottom<=dock.top,
+          bounds(first.querySelector('.lk-label')).bottom<=grid.bottom+1,
+          bounds(first.querySelector('.lk-label')).bottom<=bounds(first).bottom+1];
+      });
+      assert.deepEqual(landscape,[true,true,true,true,true],'Каталог в альбомной ориентации '+w);
+    }
+    await page.setViewportSize(saved);
+    await page.waitForTimeout(250);
+  }
   await tab('plate');await pick('raven');
   await tab('fx');await pick('souls');
   await tab('wall');await pick('souls');
