@@ -210,3 +210,78 @@
     addEventListener('blur',()=>finish(null));
   }
 })();
+
+// Вкладки музыки на ПК, профиля и кошелька. Двигаем только отражение,
+// содержимое переключаем один раз при отпускании. Все координаты берём
+// из одного снимка кнопок: CSS zoom и скрытая вкладка подарков учтены.
+(function(){
+  if(!CSS.supports('selector(:has(*))'))return;
+  const strips='.mx-nav,.px-tabs,.ci-tabs';
+  let drag=null,suppressed=null;
+  function move(){
+    const d=drag;if(!d)return;
+    d.frame=0;
+    const pos=Math.max(-.08,Math.min(d.buttons.length-.92,(d.x-d.start)/d.step));
+    const index=Math.round(pos);
+    if(index!==d.index){
+      d.buttons[d.index]?.classList.remove('drop-over');
+      d.buttons[index].classList.add('drop-over');
+      d.index=index;
+    }
+    const stretch=Math.min(.18,Math.abs(d.x-d.prev)/d.step*.7);
+    d.bar.style.setProperty('--drop-at',pos);
+    d.bar.style.setProperty('--drop-stretch',1.08+stretch);
+    d.prev=d.x;
+  }
+  function lift(){
+    if(!drag||drag.lifted)return;
+    drag.lifted=true;
+    drag.bar.classList.add('drop-drag');
+    move();
+  }
+  function end(e){
+    const d=drag;if(!d||e.pointerId!=null&&e.pointerId!==d.id)return;
+    clearTimeout(d.timer);cancelAnimationFrame(d.frame);
+    d.abort.abort();
+    drag=null;
+    if(!d.lifted)return;
+    d.bar.classList.remove('drop-drag');
+    d.bar.style.removeProperty('--drop-stretch');
+    d.bar.style.removeProperty('--drop-at');
+    d.buttons[d.index]?.classList.remove('drop-over');
+    const guard=suppressed={bar:d.bar};
+    setTimeout(()=>{if(suppressed===guard)suppressed=null;},450);
+    if(e.type!=='pointerup'||!d.bar.isConnected||Math.abs(e.clientY-d.y)>60)return;
+    const i=Math.round((e.clientX-d.start)/d.step);
+    const button=d.buttons[Math.max(0,Math.min(d.buttons.length-1,i))];
+    if(!button.matches('.on,.sel'))button.click();
+  }
+  document.addEventListener('click',e=>{
+    if(e.detail&&suppressed?.bar.contains(e.target)){
+      e.preventDefault();e.stopImmediatePropagation();
+    }
+  },true);
+  document.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary||e.button!==0||drag)return;
+    suppressed=null;
+    const button=e.target.closest?.('button'),bar=button?.parentElement;
+    if(!bar?.matches(strips))return;
+    const buttons=[...bar.querySelectorAll(':scope > button:not([hidden])')];
+    if(buttons.length<2)return;
+    const a=buttons[0].getBoundingClientRect(),step=buttons[1].getBoundingClientRect().left-a.left;
+    if(step<=0)return;
+    const d=drag={bar,buttons,id:e.pointerId,start:a.left+a.width/2,step,x:e.clientX,prev:e.clientX,
+      y:e.clientY,index:-1,abort:new AbortController()};
+    const opts={signal:d.abort.signal};
+    button.setPointerCapture(e.pointerId);
+    d.timer=setTimeout(lift,165);
+    button.addEventListener('pointermove',p=>{
+      if(p.pointerId!==d.id)return;
+      d.x=p.clientX;
+      if(!d.lifted&&Math.abs(d.x-d.prev)>7)lift();
+      if(d.lifted&&!d.frame)d.frame=requestAnimationFrame(move);
+    },opts);
+    for(const type of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(type,end,opts);
+    window.addEventListener('blur',end,opts);
+  });
+})();

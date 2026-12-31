@@ -276,19 +276,11 @@ function _renderFolderTabs(){
   if(!myFolders.some(f=>f.id===_activeFolder))_activeFolder='all';
   const tab=(id,name,emoji)=>`<button class="sb-ftab${_activeFolder===id?' sel':''}" data-f="${id}" onclick="_setFolder('${id}')">
       ${myFolderCfg.view==='left'?`<span class="sb-ftab-ico">${emoji?(emoji.startsWith('<')?emoji:esc(emoji)):_ico('folder')}</span>`:''}<span class="sb-ftab-name">${esc(name)}</span></button>`;
-  bar.innerHTML=tab('all','Все чаты',_ico('chat'))+myFolders.map(f=>tab(f.id,f.name,f.emoji)).join('')+'<span class="sb-ftab-ink"></span>';
-  requestAnimationFrame(_moveFolderInk);
-}
-function _moveFolderInk(){
-  const bar=$('sbFolders');if(!bar)return;
-  const sel=bar.querySelector('.sb-ftab.sel'),ink=bar.querySelector('.sb-ftab-ink');if(!sel||!ink)return;
-  if(myFolderCfg.view==='left'){ink.style.cssText=`top:${sel.offsetTop}px;height:${sel.offsetHeight}px;left:0;width:3px`;}
-  else{ink.style.cssText=`left:${sel.offsetLeft+10}px;width:${sel.offsetWidth-20}px;bottom:0;height:3px`;}
+  bar.innerHTML=tab('all','Все чаты',_ico('chat'))+myFolders.map(f=>tab(f.id,f.name,f.emoji)).join('');
 }
 function _setFolder(id){
   _activeFolder=id;
   document.querySelectorAll('#sbFolders .sb-ftab').forEach(b=>b.classList.toggle('sel',b.dataset.f===id));
-  _moveFolderInk();
   const list=$('sbList');list?.classList.remove('sb-fswitch');void list?.offsetWidth;list?.classList.add('sb-fswitch');
   _applyFolderFilter();
 }

@@ -3,7 +3,11 @@ const {execFile}=require('node:child_process');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {promisify}=require('node:util');
 const exec=promisify(execFile);
-const YC=path.join(process.env.USERPROFILE,'yandex-cloud','bin','yc.exe');
+// Официальный установщик складывает CLI в домашний каталог. Неинтерактивный
+// shell на macOS может не загружать ~/.zshrc.
+const binary=process.platform==='win32'?'yc.exe':'yc';
+const local=path.join(os.homedir(),'yandex-cloud','bin',binary);
+const YC=fs.existsSync(local)?local:binary;
 const ROOT=path.resolve(__dirname,'..','..'),BUCKET='slonmessenger';
 const files=['style.css','manifest.json','sw.js','privacy.html','terms.html'];
 const mime={
@@ -32,7 +36,8 @@ async function upload(rel,src=path.join(ROOT,rel)){
   }
 }
 async function publish(){
-  if(!fs.existsSync(YC))throw Error('Не найден yc.exe');
+  try{await exec(YC,['version'],{windowsHide:true,timeout:15000});}
+  catch{throw Error('Не удалось запустить Yandex Cloud CLI ('+binary+').');}
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'slon-site-'));
   const index=path.join(tmp,'index.html');
   try{

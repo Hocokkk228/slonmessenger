@@ -28,6 +28,15 @@ module.exports=async function checkGlass(page,{shot,mobile}){
   await read(()=>{$('usernameOverlay').classList.add('show');});
   await check('#authLogin .auth-glass','#authLogin .auth-field');
   await shot(page,'login');
+  assert(await read(()=>{
+    const s=getComputedStyle(document.querySelector('.auth-glass'));
+    const sample=document.createElement('i');
+    document.body.append(sample);
+    sample.style.background='var(--g-selected)';
+    const ref=getComputedStyle(sample).backgroundImage;
+    sample.remove();
+    return ref.includes('radial-gradient')&&s.backgroundImage.startsWith(ref);
+  }),'glass uses the dock droplet highlight');
   await read(()=>{
     $('usernameOverlay').classList.remove('show');
     $('callScreen').classList.add('show');
@@ -67,6 +76,20 @@ module.exports=async function checkGlass(page,{shot,mobile}){
     const r=document.querySelector(_compactUI?'#sDock':'.mx-nav').getBoundingClientRect();
     return r.bottom<=innerHeight&&Math.abs(r.left+r.width/2-innerWidth/2)<2;
   }),'music dock must be centered and fully visible');
+  if(!mobile){
+    const box=await page.locator('.mx-nav button').first().boundingBox();
+    const target=await page.locator('.mx-nav button').last().boundingBox();
+    const y=box.y+box.height/2;
+    await page.mouse.move(box.x+box.width/2,y);
+    await page.mouse.down();
+    await page.mouse.move(target.x+target.width/2,y,{steps:5});
+    await page.waitForTimeout(85);
+    assert(await read(()=>document.querySelector('.mx-nav .drop-over')?.dataset.t==='lib'&&_mxS.tab==='home'));
+    await page.mouse.up();
+    await settle();
+    assert(await read(()=>_mxS.tab==='lib'&&!document.querySelector('.drop-drag')));
+    await shot(page,'library');
+  }
   await read(()=>{
     _mm.list=[{id:'demo',local:true,artist:'SLON',title:'Стекло'}];
     _islTr={..._mm.list[0],mm:'demo',cover:'icons/icon-192.png'};
@@ -85,6 +108,25 @@ module.exports=async function checkGlass(page,{shot,mobile}){
   await check('.fp-cap');
   await read(()=>_fpClose());
   await settle();
+  await read(()=>{
+    const bar=document.createElement('div');
+    bar.id='testTabs';bar.className='px-tabs';
+    bar.style.cssText='position:fixed;inset:50% 10px auto;z-index:99999';
+    bar.innerHTML='<button class="px-tab sel">Стена</button><button class="px-tab" hidden>Подарки</button><button class="px-tab">Публикации</button>';
+    bar.onclick=({target})=>{for(const b of bar.children)b.classList.toggle('sel',b===target);};
+    document.body.append(bar);
+  });
+  await page.locator('#testTabs button').last().click();
+  for(const hidden of [true,false]){
+    await page.evaluate(v=>document.querySelector('#testTabs').children[1].hidden=v,hidden);
+    await settle();
+    const delta=await read(()=>{
+      const bar=$('testTabs'),active=bar.querySelector('.sel'),d=getComputedStyle(bar,'::before');
+      return Math.abs(parseFloat(d.left)+new DOMMatrix(d.transform).m41-active.offsetLeft)+Math.abs(parseFloat(d.width)-active.offsetWidth);
+    });
+    assert(delta<2,'misaligned droplet with '+(hidden?'two':'three')+' visible tabs: '+delta);
+  }
+  await read(()=>$('testTabs').remove());
   assert.deepEqual(await read(()=>{
     const live=new Set(Array.from(document.querySelectorAll('[style*="--lens"]'),el=>el.style.getPropertyValue('--lens').match(/slonLens\d+/)?.[0]));
     return [...document.querySelectorAll('filter[id^="slonLens"]')].filter(f=>!live.has(f.id)).map(f=>f.id);
