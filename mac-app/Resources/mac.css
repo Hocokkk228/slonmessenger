@@ -8,3 +8,11 @@ html body.mac-slon [data-mac-slot]:is(#authTabs,#sideDock,#fabBtn,.sb-hamburger,
   transition:none!important;animation:none!important;
 }
 body.mac-slon [data-mac-slot]::before,body.mac-slon [data-mac-slot]::after{content:none!important;}
+/* Под нативной панелью остаётся фон окна. Текст прокрутки гаснет до значков. */
+body.mac-slon #sidebar:has(> #sideDock[data-mac-nav]) :is(#sbList,#contactsPanelBody,#spScroll),
+body.mac-slon #mxBody:has(+ .mx-nav[data-mac-nav]){
+  --nav-space:72px;
+  scroll-padding-bottom:calc(var(--nav-space) + 18px);
+  mask-image:linear-gradient(black calc(100% - var(--nav-space) - 18px),transparent calc(100% - var(--nav-space)));
+}
+body.mac-slon .mx-fullscreen-active #mxBody:has(+ .mx-nav[data-mac-nav]){--nav-space:94px;}

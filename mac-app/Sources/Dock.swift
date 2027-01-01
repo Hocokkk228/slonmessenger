@@ -30,8 +30,65 @@ enum DockMode: String, Decodable {
 }
 
 @MainActor
-private final class DockButton: NSButton {
+final class DockButton: NSButton {
     weak var dock: GlassDock?
+    let glyph = NSImageView()
+    let caption = NSTextField(labelWithString:"")
+    private var lastInk: NSColor?
+    private var lastSize: CGFloat = 0
+    private var chosen = false
+    func setup(label:String,symbol:String) {
+        title = ""
+        isBordered = false
+        focusRingType = .exterior
+        setAccessibilityLabel(label)
+        glyph.imageAlignment = .alignCenter
+        glyph.imageScaling = .scaleProportionallyDown
+        if !symbol.isEmpty {
+            glyph.image = NSImage(systemSymbolName:symbol,accessibilityDescription:nil)?
+                .withSymbolConfiguration(.init(pointSize:17.5,weight:.medium))
+        }
+        glyph.isHidden = glyph.image == nil
+        caption.stringValue = label
+        caption.alignment = .center
+        caption.maximumNumberOfLines = 1
+        caption.lineBreakMode = .byTruncatingTail
+        for item in [glyph as NSView,caption] {
+            item.setAccessibilityElement(false)
+            addSubview(item)
+        }
+    }
+    func apply(ink:NSColor,active:Bool) {
+        let size:CGFloat = glyph.isHidden ? 14 : bounds.width < 77 ? 10 : 11
+        guard lastSize != size || chosen != active || lastInk != ink else { return }
+        lastSize = size
+        lastInk = ink
+        chosen = active
+        caption.font = .systemFont(ofSize:size,weight:active ? .semibold : .medium)
+        caption.textColor = ink
+        glyph.contentTintColor = ink
+        setAccessibilitySelected(active)
+        setAccessibilityValue(active ? 1 : 0)
+        needsLayout = true
+    }
+    override func layout() {
+        super.layout()
+        // NSButton.imageAbove прижимает SF Symbol к верхней границе
+        // высокой кнопки. Выравниваем пару относительно центра самой линзы.
+        let direction:CGFloat = isFlipped ? 1 : -1
+        let scale = window?.backingScaleFactor ?? 2
+        func centered(_ height:CGFloat, _ dy:CGFloat) -> NSRect {
+            let y = (bounds.midY+dy*direction-height/2)*scale
+            return NSRect(x:0,y:y.rounded()/scale,width:bounds.width,height:height)
+        }
+        let compact = bounds.height<46
+        glyph.frame = centered(compact ? 21 : 24,compact ? -7 : -8)
+        caption.frame = centered(ceil(caption.fittingSize.height),glyph.isHidden ? 0 : compact ? 10 : 12)
+    }
+    // Все области, в том числе сами символы, принимают один жест кнопки.
+    override func hitTest(_ point:NSPoint) -> NSView? {
+        !isHidden && frame.contains(point) ? self : nil
+    }
     override func mouseDown(with event:NSEvent) { dock?.begin(event) }
     override func mouseDragged(with event:NSEvent) { dock?.drag(event) }
     override func mouseUp(with event:NSEvent) { dock?.finish(event) }
@@ -47,7 +104,7 @@ final class GlassDock: NSView {
     private let still = NSView()
     private let controls = NSView()
     private let tint = NSView()
-    private var buttons: [DockButton] = []
+    private(set) var buttons: [DockButton] = []
     private(set) var mode: DockMode?
     private(set) var selected = 0
     private var english = false
@@ -84,17 +141,12 @@ final class GlassDock: NSView {
         buttons.forEach { $0.removeFromSuperview() }
         buttons = kind.items.enumerated().map { i, spec in
             let label = english ? spec.en : spec.ru
-            let b = DockButton(title:label, target:self, action:#selector(choose(_:)))
+            let b = DockButton(frame:.zero)
+            b.target = self
+            b.action = #selector(choose(_:))
             b.tag = i
             b.dock = self
-            b.isBordered = false
-            b.focusRingType = .exterior
-            b.setAccessibilityLabel(label)
-            if !spec.symbol.isEmpty {
-                b.image = NSImage(systemSymbolName:spec.symbol, accessibilityDescription:nil)?
-                    .withSymbolConfiguration(.init(pointSize:17,weight:.medium))
-                b.imagePosition = .imageAbove
-            }
+            b.setup(label:label,symbol:spec.symbol)
             controls.addSubview(b)
             return b
         }
@@ -127,7 +179,6 @@ final class GlassDock: NSView {
         if rebuild { makeButtons(row.kind) }
         for (i,b) in buttons.enumerated() {
             b.frame = NSRect(x:gap + CGFloat(i)*step,y:gap,width:step,height:bounds.height-2*gap)
-            b.font = .systemFont(ofSize:row.kind == .account ? 14 : step < 77 ? 10 : 11, weight:.medium)
         }
         if let i = row.kind.items.firstIndex(where:{$0.action==row.selected}) { selected = i }
         isHidden = false
@@ -149,11 +200,7 @@ final class GlassDock: NSView {
         for (i,b) in buttons.enumerated() {
             let active = i == index
             let ink = active ? accent : NSColor.labelColor
-            let font = NSFont.systemFont(ofSize:b.font?.pointSize ?? 11, weight:active ? .semibold : .medium)
-            b.attributedTitle = NSAttributedString(string:b.title,attributes:[.foregroundColor:ink,.font:font])
-            b.contentTintColor = ink
-            b.setAccessibilitySelected(active)
-            b.setAccessibilityValue(active ? 1 : 0)
+            b.apply(ink:ink,active:active)
         }
     }
     private func local(_ e:NSEvent) -> NSPoint { convert(e.locationInWindow,from:nil) }

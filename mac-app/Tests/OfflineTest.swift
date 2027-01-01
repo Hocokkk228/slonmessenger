@@ -54,6 +54,24 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 catch { print("JS",error.localizedDescription,source.prefix(55));failed += 1;return "" }
             }
             let overlay = app.overlay, dock = app.overlay.dock
+            @MainActor func checkDock(_ label:String) {
+                dock.layoutSubtreeIfNeeded()
+                let tolerance:CGFloat = 1 / (dock.window?.backingScaleFactor ?? 1)
+                let aligned = dock.buttons.enumerated().allSatisfy { i, button in
+                    let cell = button.convert(button.bounds,to:dock)
+                    let text = button.caption.convert(button.caption.bounds,to:dock)
+                    let icon = button.glyph.convert(button.glyph.bounds,to:dock)
+                    let hasIcon = dock.mode != .account
+                    let group = hasIcon ? icon.union(text) : text
+                    return button.glyph.isHidden == !hasIcon &&
+                        (!hasIcon || (icon.minY >= text.maxY && abs(icon.midX-text.midX) <= tolerance)) &&
+                        abs(text.midX-cell.midX) <= tolerance && abs(group.midY-cell.midY) <= 1+tolerance &&
+                        group.minY >= cell.minY+2 && group.maxY <= cell.maxY-2 &&
+                        button.caption.fittingSize.width <= cell.width+tolerance &&
+                        (i != dock.selected || abs(dock.lens.frame.midX-cell.midX) <= tolerance)
+                }
+                check(!overlay.isHidden && !dock.isHidden && !dock.buttons.isEmpty && aligned,"центры значков, подписей и капли — \(label)")
+            }
             @MainActor func shot(_ name:String) {
                 print(name,overlay.buttons.count,overlay.current?.dock?.selected ?? "-",dock.frame)
                 if ProcessInfo.processInfo.environment["SHOTS"] == nil { return }
@@ -79,6 +97,7 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             await js("showAuthLogin(); $('usernameOverlay').classList.add('show'); void 0")
             await wait(720)
             shot("login")
+            checkDock("вход")
             check(!dock.isHidden && dock.mode == .account && overlay.buttons.isEmpty,"на входе только одна системная линза")
             let authFrame=dock.frame
             check(await js("document.querySelectorAll('#authLogin [data-lens-src=sky]').length") == "2","WebKit преломляет фон двух полей")
@@ -98,6 +117,7 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 """)
             await wait(650)
             shot("chat")
+            checkDock("чаты")
             check(!dock.isHidden && dock.mode == .main && overlay.buttons.count==2,"чат и док")
             let single = await js("""
                 [...document.querySelectorAll('[data-mac-slot]')].every(el=>{
@@ -120,7 +140,7 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             await js("_lookPaintChat($('msgs'),'none');void 0")
             await wait(280)
             check(await js("document.querySelectorAll('[data-lens-src=photo]').length")=="0","очистка фона без следов")
-            for width in [1034,970,914,1186] {
+            for width in [1034,970,914,760,1186] {
                 app.window.setContentSize(NSSize(width:width,height:672))
                 await wait(180)
                 let delta = await js("(()=>{const r=$('sideDock').getBoundingClientRect();return [r.x,r.y,r.width,r.height].join(',')})()")
@@ -128,7 +148,24 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 let frame=dock.frame
                 let native=[frame.minX,overlay.bounds.height-frame.maxY,frame.width,frame.height]
                 let aligned=xywh.count==4 && zip(xywh,native).allSatisfy{abs($0-$1)<=0.55}
+                if !aligned || overlay.isHidden {
+                    print("resize",xywh,native,await js("[innerWidth,innerHeight,document.visibilityState,$('sideDock').dataset.current,fixtureErrors].join('|')"))
+                }
                 check(aligned && !overlay.isHidden && !dock.isHidden, "границы дока при ширине \(width)")
+                checkDock("\(width) пт")
+            }
+            // При полном перекрытии окна WebKit приостанавливает анимации.
+            // Оставляем край тестового окна видимым, не забирая фокус.
+            if !app.window.occlusionState.contains(.visible), let screen=app.window.screen {
+                app.window.setFrameOrigin(screen.visibleFrame.origin)
+                await wait(260)
+            }
+            print("WebKit",await js("document.visibilityState"))
+            for (x,key) in [(0.375,"contacts"),(0.875,"settings"),(0.125,"chats")] {
+                tap(x)
+                await wait(600)
+                check(overlay.current?.dock?.selected==key,"выбрана вкладка \(key)")
+                checkDock(key)
             }
             app.window.sendEvent(event(.leftMouseDown,0.12))
             app.window.sendEvent(event(.leftMouseDragged,0.62))
@@ -138,15 +175,28 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             app.window.sendEvent(event(.leftMouseUp,0.62))
             await wait(720)
             shot("music")
+            checkDock("музыка")
             check(dock.mode == .music && !dock.isHidden,"переход на музыку")
             tap(0.85)
             await wait(590)
             shot("library")
+            checkDock("медиатека")
             check(overlay.current?.dock?.selected=="lib" && dock.selected==2,"медиатека")
             await js("if($('mxRoot'))_mxToggleFullscreen(true);void 0")
             await wait(600)
             shot("fullscreen")
+            checkDock("полный экран")
             check(dock.mode == .music && abs(dock.frame.midX-overlay.bounds.midX)<3,"полноэкранная музыка")
+            check(await js("""
+                (()=>{
+                  const list=$('mxBody'),nav=document.querySelector('.mx-nav');
+                  const button=list?.querySelector('.mx-empty button');
+                  if(!button||!nav)return false;
+                  list.scrollTop=list.scrollHeight;
+                  return getComputedStyle(list).maskImage.includes('linear-gradient') &&
+                    button.getBoundingClientRect().bottom<=nav.getBoundingClientRect().top;
+                })()
+                """)=="1","кнопку добавления треков можно прокрутить выше дока")
             await js("""
                 _mm.list=[{id:'demo',local:true,artist:'SLON',title:'Стекло'}];
                 _islTr={..._mm.list[0],mm:'demo',cover:'icons/icon-192.png'};
@@ -160,6 +210,7 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             app.window.setContentSize(NSSize(width:835,height:568))
             await wait(520)
             shot("small")
+            checkDock("узкое окно")
             check(!overlay.isHidden && !dock.isHidden && dock.mode == .main && dock.frame.minY>0,"узкое окно")
             await js("slonConfirm({title:'Оформление',text:'Применить тему?'});void 0")
             await wait(460)
@@ -168,11 +219,14 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             await js("document.querySelector('.slcf-btn')?.click();document.body.dataset.theme='light';void 0")
             await wait(520)
             shot("light")
+            checkDock("светлая тема")
             check(overlay.current?.light == true && !dock.isHidden,"светлая тема")
             await js("_glassSet('off');void 0")
             await wait(430)
             check(overlay.buttons.isEmpty,"отключение эффекта")
-            check(await js("window.fixtureErrors.join('|')")=="","нет ошибок страницы")
+            let errors=await js("window.fixtureErrors.join('|')")
+            if !errors.isEmpty {print("ошибки",errors.prefix(400))}
+            check(errors=="","нет ошибок страницы")
             print(failed == 0 ? "SLON OK" : "FAILURES \(failed)")
             exit(failed == 0 ? 0:1)
         }

@@ -24,7 +24,9 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
 
     func applicationDidFinishLaunching(_ notification:Notification) {
         let config = WKWebViewConfiguration()
-        config.applicationNameForUserAgent = "SLONMac/1.0.1"
+        if let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String {
+            config.applicationNameForUserAgent = "SLONMac/" + version
+        }
         config.preferences.isElementFullscreenEnabled = true
         let ctl = config.userContentController
         #if SELF_TEST
@@ -97,7 +99,13 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         web.callAsyncJavaScript("window.__slonMacSelect?.(key)",arguments:["key":action],in:nil,in:.page) { _ in }
     }
     func windowDidResize(_ notification:Notification) {
-        if let latest { overlay.present(latest) }
+        guard let latest else { return }
+        if !overlay.present(latest), !window.inLiveResize { refreshLayout() }
+    }
+    func windowDidEndLiveResize(_ notification:Notification) { refreshLayout() }
+    private func refreshLayout() {
+        guard !showingError, isSLON(web.url) else { return }
+        web.evaluateJavaScript("window.__slonMacRefresh?.()")
     }
     func windowDidResignKey(_ notification:Notification) { overlay.dock.cancel() }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {

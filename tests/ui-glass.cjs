@@ -5,6 +5,32 @@ const assert=require('node:assert/strict');
 module.exports=async function checkGlass(page,{shot,mobile}){
   const read=fn=>page.evaluate(fn);
   const settle=()=>page.waitForTimeout(550);
+  const checkDock=async music=>{
+    const cells=await page.evaluate(({mobile,music})=>{
+      const bar=document.querySelector(mobile?'#sDock .sdock-page:not([inert])':music?'.mx-nav':'#sideDock');
+      const center=r=>r.left+r.width/2;
+      const ind=mobile?document.querySelector('#sDock .sdock-ind').getBoundingClientRect():null;
+      const pseudo=mobile?null:getComputedStyle(bar,'::before');
+      // Для ::before вычисленные значения указаны до zoom боковой панели.
+      const bounds=bar.getBoundingClientRect();
+      const scale=bounds.width/parseFloat(getComputedStyle(bar).width);
+      const selectedX=ind?center(ind):bounds.x+scale*(bar.clientLeft+
+        parseFloat(pseudo.left)+new DOMMatrix(pseudo.transform).m41+parseFloat(pseudo.width)/2);
+      return Array.from(bar.querySelectorAll(':scope > button'),button=>{
+        const cell=button.getBoundingClientRect();
+        const icon=button.querySelector('svg,img').getBoundingClientRect();
+        const label=button.querySelector(mobile?'.sdk-lbl':'span').getBoundingClientRect();
+        return {name:button.textContent.trim(),size:icon.height,dx:Math.abs(center(icon)-center(label)),
+          x:Math.abs(center(icon)-center(cell)),y:Math.abs((icon.top+label.bottom-cell.top-cell.bottom)/2),
+          gap:label.top-icon.bottom,lens:button.classList.contains('on')?Math.abs(center(cell)-selectedX):0};
+      });
+    },{mobile,music});
+    assert.equal(cells.length,music?3:4);
+    for(const c of cells){
+      assert(c.size>0 && c.dx<1 && c.x<1 && c.y<2 && c.gap>=0 && c.lens<1.5,
+        'dock alignment '+JSON.stringify(c));
+    }
+  };
   const check=async (...selectors)=>{
     await settle();
     if(!process.env.WEBKIT)await page.waitForFunction(keys=>keys.every(k=>
@@ -25,6 +51,7 @@ module.exports=async function checkGlass(page,{shot,mobile}){
   };
   await read(()=>_glassSet('max'));
   await check(mobile?'.sdock-glass':'#sidebar','.sb-search-wrap','#fabBtn');
+  await checkDock(false);
   if(!mobile) {
     await check('#sideDock');
     // Один док в пределах боковой панели. Последняя строка не закрыта.
@@ -40,6 +67,7 @@ module.exports=async function checkGlass(page,{shot,mobile}){
       await dock.locator('[data-k="'+k+'"]').click({timeout:3000});
       await settle();
       assert.equal(await dock.locator('button.on').getAttribute('data-k'),k);
+      await checkDock(false);
       const offset=await dock.evaluate(el=>{
         const s=getComputedStyle(el,'::before'),b=el.querySelector('button.on');
         return Math.abs(parseFloat(s.left)+new DOMMatrix(s.transform).m41-b.offsetLeft)+Math.abs(parseFloat(s.width)-b.offsetWidth);
@@ -110,6 +138,7 @@ module.exports=async function checkGlass(page,{shot,mobile}){
     else{openMyProfilePanel();_spMusic();_mxToggleFullscreen(true);}
   });
   await check('.mx-page .sp-page-hdr',mobile?'.sdock-glass':'.mx-nav');
+  await checkDock(true);
   await shot(page,'music');
   assert(await read(()=>{
     const r=document.querySelector(_compactUI?'#sDock':'.mx-nav').getBoundingClientRect();
@@ -127,6 +156,7 @@ module.exports=async function checkGlass(page,{shot,mobile}){
     await page.mouse.up();
     await settle();
     assert(await read(()=>_mxS.tab==='lib'&&!document.querySelector('.drop-drag')));
+    await checkDock(true);
     await shot(page,'library');
   }
   await read(()=>{

@@ -25,7 +25,8 @@
       if ((key==='login'||key==='reg') && account?.offsetWidth &&
           !(key==='login'?id('authLogin'):id('authRegister')).offsetWidth) _authSwitch(key);
     } else if (mainActions.includes(key)) {
-      _tabGo(key);
+      if (typeof _dockTap==='function') _dockTap('main',key);
+      else _tabGo(key);
     } else if (['home','search','lib'].includes(key) && id('mxRoot')) {
       _mxTab(key);
     } else if (key==='find') {
@@ -161,8 +162,18 @@
       if (e.target.matches?.('.auth-sec,.sp-page,.sp-panel,.mx-nav,.sidebar,.contacts-panel,.modal,.splash,.mm-fp,.fp-cap,.fab-btn,.sb-hamburger')) schedule();
     },true);
   }
+  // WebKit останавливает кадры перекрытого окна. После изменения размера
+  // AppKit один раз запрашивает координаты, даже если кадр был пропущен.
+  window.__slonMacRefresh=()=>{
+    if (frame) cancelAnimationFrame(frame);
+    last='';
+    paint();
+  };
   addEventListener('resize',schedule);
-  addEventListener('pageshow',()=>{last='';schedule();});
+  addEventListener('pageshow',window.__slonMacRefresh);
+  document.addEventListener('visibilitychange',()=>{
+    if (!document.hidden) window.__slonMacRefresh();
+  });
   id('usernameOverlay').addEventListener('scroll',schedule,{passive:true});
   for (const q of [reduced,opaque]) q.addEventListener('change',schedule);
   schedule();
