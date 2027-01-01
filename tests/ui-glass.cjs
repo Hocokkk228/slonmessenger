@@ -26,8 +26,12 @@ module.exports=async function checkGlass(page,{shot,mobile}){
         const clear=!artwork.matches('svg[fill="none"]')||(
           getComputedStyle(artwork).fill==='none'&&outlines.every(shape=>
             getComputedStyle(shape).fill==='none'&&getComputedStyle(shape).stroke!=='none'));
-        const label=button.querySelector(mobile?'.sdk-lbl':'span').getBoundingClientRect();
-        return {name:button.textContent.trim(),clear,size:icon.height,dx:Math.abs(center(icon)-center(label)),
+        const text=button.querySelector(mobile?'.sdk-lbl':'span');
+        const label=text.getBoundingClientRect();
+        // В WebKit при zoom ширина прокрутки и clientWidth округляются по-разному.
+        const letters=document.createRange();letters.selectNodeContents(text);
+        const clipped=letters.getBoundingClientRect().width>label.width+.5||text.scrollWidth>text.clientWidth+1;
+        return {name:button.textContent.trim(),clear,clipped,size:icon.height,dx:Math.abs(center(icon)-center(label)),
           x:Math.abs(center(icon)-center(cell)),y:Math.abs((icon.top+label.bottom-cell.top-cell.bottom)/2),
           gap:label.top-icon.bottom,lens:button.classList.contains('on')?Math.abs(center(cell)-selectedX):0};
       });
@@ -35,6 +39,7 @@ module.exports=async function checkGlass(page,{shot,mobile}){
     assert.equal(cells.length,music?3:4);
     for(const c of cells){
       assert(c.clear,'dock outline filled: '+c.name);
+      assert(!c.clipped,'dock label clipped: '+c.name);
       assert(c.size>0 && c.dx<1 && c.x<1 && c.y<2 && c.gap>=0 && c.lens<1.5,
         'dock alignment '+JSON.stringify(c));
     }
