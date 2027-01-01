@@ -74,11 +74,12 @@ const _rxSeg=s=>typeof Intl.Segmenter==='function'?[...new Intl.Segmenter('ru',{
 const _rxSplit=s=>{const out=[];let rest=s;while(rest.length){if(/^[ce]:/.test(rest)){const k=Object.keys(RX_CUSTOM).find(k=>rest.startsWith(k));if(k){out.push(k);rest=rest.slice(k.length);continue;}}const g=_rxSeg(rest)[0];out.push(g);rest=rest.slice(g.length);}return out;};
 // Реакция допустима: кастомная SLON или эмодзи (без букв, кавычек и тегов)
 function _rxValid(e){
-  if(typeof e!=='string'||!e)return false;
+  if(typeof e!=='string'||!e||_seasonalEmoji(e))return false;
   if(RX_CUSTOM[e])return true;
   return e.length<=16&&!/[\s<>"'&`\\=a-zA-Zа-яА-Я0-9]/.test(e);
 }
 function rxHtml(e){
+  if(_seasonalEmoji(e))return '';
   const c=RX_CUSTOM[e];
   if(c&&c.el)return `<span class="cx-el">${elSvg(c.el)}</span>`;
   if(c)return `<span class="cx cx-${e.slice(2)}"><b>${c.txt}</b></span>`;
@@ -273,7 +274,7 @@ function _rxFullHtmlStatus(){
 }
 // Полная панель: паки сверху, поиск, сетка с разделами
 const _rxSegMemo=new Map();
-function _rxSegC(s){let v=_rxSegMemo.get(s);if(!v){v=_rxSeg(s);_rxSegMemo.set(s,v);}return v;}
+function _rxSegC(s){let v=_rxSegMemo.get(s);if(!v){v=_rxSeg(s).filter(e=>!_seasonalEmoji(e));_rxSegMemo.set(s,v);}return v;}
 const _rxSecMemo={};
 // высота раздела заранее — чтобы невидимые разделы не рисовались (content-visibility), а прокрутка не прыгала
 const _rxSecH=n=>Math.ceil(n/8)*42+34;
@@ -346,11 +347,11 @@ function _rxWireFull(b){
     q=q.trim().toLowerCase();
     if(!q){res.hidden=true;secs.hidden=false;return;}
     const out=[];
-    const add=s=>{for(const e of _rxSplit(s))if(!out.includes(e))out.push(e);};
+    const add=s=>{for(const e of _rxSplit(s))if(!_seasonalEmoji(e)&&!out.includes(e))out.push(e);};
     const onlyOur=_rxCtx?.mode==='status';
     if(!onlyOur)for(const [k,v] of RX_KW)if(k.split(' ').some(w=>w.startsWith(q)||q.startsWith(w)&&w.length>=3))add(v);
     for(const [k,c] of Object.entries(RX_CUSTOM))if(c.kw.split(' ').some(w=>w.startsWith(q)))add(k);
-    if(!onlyOur)for(const e of _rxSeg(q))if(!/[a-zа-я0-9\s]/i.test(e)&&!out.includes(e))out.push(e);
+    if(!onlyOur)for(const e of _rxSeg(q))if(!_seasonalEmoji(e)&&!/[a-zа-я0-9\s]/i.test(e)&&!out.includes(e))out.push(e);
     res.innerHTML=out.length?`<div class="rx-sec"><div class="rx-sec-h">Результаты</div><div class="rx-grid">${out.map(e=>`<button class="rx-i" data-e="${esc(e)}">${rxHtml(e)}</button>`).join('')}</div></div>`
       :'<div class="rx-empty">Ничего не нашлось</div>';
     res.hidden=false;secs.hidden=true;

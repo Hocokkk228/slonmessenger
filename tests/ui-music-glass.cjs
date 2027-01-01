@@ -58,7 +58,7 @@ module.exports=async function musicGlass(page,{shot,mobile}){
     await shot(page,'mini-paused');
     await page.locator('.mm-mini-pp').click();
   }
-  await read(()=>{openChat('peer0');_isl();});
+  await read(()=>{conns.peer0={open:true,send(){}};openChat('peer0');_isl();});
   await settle(640);
   await lens('#slIsl');
   assert(await read(()=>{
@@ -66,14 +66,67 @@ module.exports=async function musicGlass(page,{shot,mobile}){
     const cx=(_compactUI?innerWidth:h.width)/2+(_compactUI?0:h.x);
     return r.bottom<=h.top && (!_compactUI||r.top>=28) && Math.abs(r.x+r.width/2-cx)<3&&!$('mmMini');
   }),'island in free space above the chat header');
+  const stats=await read(async()=>{
+    const el=$('slIsl'),frame=()=>new Promise(r=>requestAnimationFrame(r));
+    let layouts=0,entries=0,minAlpha=1;
+    const observer=new ResizeObserver(()=>layouts++);observer.observe(el);
+    const entered=e=>{if(e.target===el&&e.animationName==='islIn')entries++;};
+    el.addEventListener('animationstart',entered);
+    const morph=async action=>{
+      action();
+      const flight=el._morph;
+      if(!flight)throw Error('missing island transition');
+      const until=performance.now()+1600;
+      do{
+        await frame();
+        minAlpha=Math.min(minAlpha,Number(getComputedStyle(el).opacity));
+      }while(el._morph&&performance.now()<until);
+      await frame();await frame();
+      minAlpha=Math.min(minAlpha,Number(getComputedStyle(el).opacity));
+      return !el._morph&&!el.classList.contains('isl-morph')&&flight.playState==='finished';
+    };
+    await frame();await frame();layouts=0;
+    const opened=await morph(()=>el.click())&&el.classList.contains('open');
+    const closed=await morph(()=>_islCollapse())&&!el.classList.contains('open');
+    observer.disconnect();el.removeEventListener('animationstart',entered);
+    return {layouts,opened,closed,entries,minAlpha};
+  });
+  assert(stats.opened&&stats.closed&&stats.layouts<=4,'only the final size of each island layout is measured: '+JSON.stringify(stats));
+  assert(stats.minAlpha>=.98&&!stats.entries,'island stays visible through both transitions: '+JSON.stringify(stats));
   await shot(page,'island');
   await page.locator('#slIsl').click();
   await settle();
   await lens('#slIsl');
   const range=await page.waitForSelector('#islR');
   await button('.isl-pp',true);
+  assert(await read(async()=>{
+    const ink=document.querySelector('.isl-progress-ink');
+    const animation=ink._clock;
+    if(!animation)return false;
+    await animation.ready;
+    const t=animation.currentTime;
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    return animation.currentTime>t;
+  }),'progress advances between timeupdate events');
+  assert(await read(()=>{
+    const ink=document.querySelector('.isl-progress-ink');
+    const before=ink._clock;
+    _pxAudio.readyState=2;_islProg();
+    const stalled=before.playState==='idle'&&!ink._clock;
+    _pxAudio.readyState=4;_pxAudio.playbackRate=1.5;_islProg();
+    const fast=ink._clock?.playbackRate===1.5;
+    _pxAudio.playbackRate=1;_islSeek(500);
+    const seek=Math.abs(ink._clock.currentTime-_pxAudio.duration*500)<2;
+    _pxAudio.currentTime=82;_islProg();
+    return stalled&&fast&&seek;
+  }),'buffering, playback speed change and seek');
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.waitForFunction(()=>!document.querySelector('.isl-progress-ink')._clock);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.waitForFunction(()=>!!document.querySelector('.isl-progress-ink')._clock);
   await page.locator('.isl-pp').click();
   await button('.isl-pp',false);
+  assert(await read(()=>!document.querySelector('.isl-progress-ink')._clock),'progress is parked on pause');
   assert(await range.evaluate(el=>el===document.querySelector('#islR')),'same control after pause');
   await read(()=>{_islSeek(0);_isl();});
   assert(await read(()=>_pxAudio.paused&&!!$('slIsl')&&!$('slIsl').classList.contains('bye')));
@@ -150,6 +203,47 @@ module.exports=async function musicGlass(page,{shot,mobile}){
   assert(await read(()=>Math.abs(_pxAudio.currentTime/_pxAudio.duration-.72)<.06));
   await page.locator('#fpPP').click();
   await button('#fpPP',true);
+  // Собственная обложка в ID3 с синтетическим рисунком, без аудиоданных.
+  if(page.viewportSize().width>=655)await read(async()=>{
+    const image=$('fpCover').querySelector('img');
+    await image.decode();
+    const cv=document.createElement('canvas');
+    cv.width=cv.height=980;
+    cv.getContext('2d').drawImage(image,0,0,980,980);
+    const art=await new Promise(r=>cv.toBlob(r,'image/jpeg'));
+    const number=n=>new Uint8Array([n>>21&127,n>>14&127,n>>7&127,n&127]);
+    const data=new Blob(['\x00image/jpeg\x00\x03\x00',art]);
+    const tag=new Blob(['APIC',number(data.size),'\x00\x00',data]);
+    await _mmPutRec({id:_islTr.mm,audio:new Blob(['ID3\x04\x00\x00',number(tag.size),tag])});
+    await _fpFullArt(_islTr,image);
+  });
+  await read(()=>{
+    _islTr.src='file';_pxAudio.currentTime=82;
+    const lines=['Первый снег','Белые крыши','Ветер стихает','В окнах горит свет','Вечер в городе','Иней на стекле','Лёд на реке','Тихо за окном'];
+    _lrcFind=async()=>({syncedLyrics:lines.map((l,i)=>'[01:'+String(i*5).padStart(2,'0')+'.00]'+l).join('\n')});
+  });
+  await page.locator('#fpLyB').click();
+  await settle(640);
+  const layout=await read(()=>{
+    const stage=document.querySelector('.fp-stage').getBoundingClientRect();
+    const img=$('fpCover').querySelector('img'),art=img.getBoundingClientRect();
+    const cur=$('fpLy').querySelector('.cur'),ly=$('fpLy').getBoundingClientRect();
+    const side=stage.width>=610&&stage.height>=175;
+
+    return {
+      opacity:getComputedStyle($('fpCover')).opacity===String(Number(side)),
+      column:!side||art.right<ly.left&&art.width>=146&&Math.abs(art.width-art.height)<.1&&parseFloat(getComputedStyle(img).borderRadius)>=16,
+      large:!side||parseFloat(getComputedStyle(cur).fontSize)>=28,
+      inView:cur?.textContent==='Вечер в городе'&&cur.getBoundingClientRect().top>=ly.top-1&&cur.getBoundingClientRect().top<ly.bottom,
+      resolution:innerWidth<655||img.naturalWidth===980
+    };
+  });
+  assert.deepEqual(layout,{opacity:true,column:true,large:true,inView:true,resolution:true});
+  await shot(page,'lyrics');
+  await read(async()=>{_lrcFind=async()=>({plainLyrics:'Текст без времени\nВторая строка'});await _fpLyLoad();});
+  assert(await read(()=>$('fpLy').querySelectorAll('.fp-kl.plain').length===2));
+  await page.locator('#fpLyB').click();
+  await settle(560);
   await read(()=>{
     $('fpTitle').textContent='Очень длинное название альбома и трека '.repeat(5);
     $('fpArtist').textContent='Имена исполнителей '.repeat(12);

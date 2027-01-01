@@ -298,7 +298,7 @@ if(IS_NATIVE&&window.caches){
       const c=await caches.open('slon-shell');
       // Не заставляем сеть повторно скачивать уже загруженные при входе
       // файлы. Сохраняем новую точку входа только вместе с её JS и CSS.
-      const list=[...new Set([...urls,'img/gifts/plush.webp'])];
+      const list=[...new Set([...urls,'img/gifts/plush.webp','img/gifts/ny-plush-still.webp'])];
       let failed=false;
       async function worker(){
         while(!failed&&list.length){

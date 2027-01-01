@@ -194,7 +194,7 @@
       if (!el || !glass || !CSS.supports('clip-path','path(evenodd, "M0 0H2V2Z")')) return;
       targets.add(el);
       const box=measure(el);
-      if (!box || el.classList.contains('bye')) return;
+      if (!box || el.matches('.bye,.isl-morph')) return;
       const radius=parseFloat(getComputedStyle(el).borderTopLeftRadius);
       if (!Number.isFinite(radius)) return;
       music={box,radius};

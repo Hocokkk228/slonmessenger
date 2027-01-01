@@ -29,7 +29,76 @@ const GIFT_IMG={
   hw_slon_devil:'img/gifts/hw_slon_devil.png',
   hw_slon_space:'img/gifts/hw_slon_space.png'
 };
+// Праздничное оформление того же плюшевого слоника. Цена всегда с сервера.
+// В старом формате подарка есть только вид, цена и открытка. Первая строка
+// открытки остаётся читаемой в прежних клиентах. Новые распознают её строго
+// по разделителю и не смешивают название с подписью отправителя.
+const WINTER_GIFT='ny_plush';
+const WINTER_TITLE='Новогодний слоник';
+const WINTER_HEADING=WINTER_TITLE+'\u2063';
+const _giftAsPlush=id=>id===WINTER_GIFT&&!_wal.gifts[WINTER_GIFT];
+function _giftRecord(id,text){
+  if(!_giftAsPlush(id))return {gift:id,text};
+  return {gift:'plush',text:WINTER_HEADING+(text?'\n'+text:'')};
+}
+function _giftDisplay(g){
+  if(g.gift!=='plush'||typeof g.text!=='string'||
+    (g.text!==WINTER_HEADING&&!g.text.startsWith(WINTER_HEADING+'\n')))return g;
+  return {...g,gift:WINTER_GIFT,text:g.text.slice(WINTER_HEADING.length+1)};
+}
+function _giftAvailable(){
+  const ids=Object.keys(_wal.gifts).filter(id=>!id.startsWith('hw_')&&id!==WINTER_GIFT);
+  if(_wal.gifts.plush||_wal.gifts[WINTER_GIFT])ids.unshift(WINTER_GIFT);
+  return ids;
+}
+
+// В лентах используется небольшая анимация. За пределами экрана,
+// в фоне и при отключённых анимациях оставляем одиночный кадр.
+(function(){
+  if(!window.customElements)return;
+  const motion=matchMedia('(prefers-reduced-motion:reduce)');
+  const visible=new Set();
+  function show(el){
+    const img=el.firstElementChild;
+    if(!img)return;
+    const sheet=document.getElementById('giftSheet');
+    const animate=visible.has(el)&&(!sheet||sheet.contains(el))&&!motion.matches&&
+      !document.hidden&&!document.body.classList.contains('perf-noanim');
+    const which=animate?(el.classList.contains('big')?'full':'small'):'still';
+    if(which===el._frame)return;
+    el._frame=which;
+    const root='img/gifts/ny-plush-';
+    const url=root+which+(animate?'.avif':'.webp');
+    if(img.getAttribute('src')===url)return;
+    img.onerror=animate?()=>{
+      if(el._frame!==which)return;
+      img.onerror=()=>{img.onerror=null;img.src=root+'still.webp';};
+      img.src=root+'loop.webp';
+    }:null;
+    img.src=url;
+  }
+  const obs=window.IntersectionObserver&&new IntersectionObserver(entries=>{
+    for(const entry of entries){
+      const el=entry.target;
+      if(!el.isConnected)continue;
+      if(entry.isIntersecting)visible.add(el);else visible.delete(el);
+      show(el);
+    }
+  });
+  const refresh=()=>visible.forEach(show);
+  document.addEventListener('visibilitychange',refresh);
+  motion.addEventListener('change',refresh);
+  window._giftMotion=refresh;
+  customElements.define('slon-winter-plush',class extends HTMLElement{
+    connectedCallback(){
+      if(obs)obs.observe(this);else{visible.add(this);show(this);}
+    }
+    disconnectedCallback(){obs?.unobserve(this);visible.delete(this);}
+  });
+})();
+
 function _giftSvg(id,cls){
+  if(id===WINTER_GIFT)return `<slon-winter-plush class="gift-svg ${cls||''}" aria-hidden="true"><img src="img/gifts/ny-plush-still.webp" alt="" decoding="async" draggable="false"></slon-winter-plush>`;
   const src=GIFT_IMG[id];if(!src)return '';
   return `<svg class="gift-svg gp${cls?' '+cls:''}" viewBox="0 0 120 120" aria-hidden="true">
     <ellipse class="gp-shadow" cx="60" cy="111" rx="36" ry="5.5" fill="#000" opacity=".25"/>
@@ -37,8 +106,8 @@ function _giftSvg(id,cls){
     <g class="gp-hearts"><path class="gp-h a" d="M16,30c-2-3-6-1-4,2l4,4 4-4c2-3-2-5-4-2z" fill="#ff7aa2"/><path class="gp-h b" d="M104,22c-2-3-6-1-4,2l4,4 4-4c2-3-2-5-4-2z" fill="#ff9ab8"/></g>
   </svg>`;
 }
-const _giftTitle=id=>(_wal.gifts[id]||{}).title||'Подарок';
-const _giftPrice=id=>(_wal.gifts[id]||{}).price||0;
+const _giftTitle=id=>id===WINTER_GIFT?WINTER_TITLE:_wal.gifts[id]?.title||'Подарок';
+const _giftPrice=id=>(_wal.gifts[id]||(id===WINTER_GIFT?_wal.gifts.plush:null))?.price||0;
 
 // ── Кошелёк ──
 let _walCachedBal = (()=>{try{const v=localStorage.getItem('sl_wal_bal');return v!=null?+v:null;}catch(e){return null;}})();
@@ -128,27 +197,36 @@ function _giftPicker(pid){
   const name=peerNames[pid]||('@'+pid),av=peerAvatars[pid];
   const w=document.createElement('div');w.id='giftSheet';w.className='gift-sheet';
   w.innerHTML=`<div class="gift-bd" onclick="_giftClose()"></div><div class="gift-card">
-    <button class="px-sheet-x" onclick="_giftClose()"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
-    <div class="gift-bal">Баланс<br><b>${_msIco()}<span class="wal-bal-v">${_wal.bal==null?'…':_wal.bal}</span></b></div>
+    <button class="px-sheet-x" aria-label="Закрыть" onclick="_giftClose()"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
+    <div class="gift-bal">Баланс <b>${_msIco()}<span class="wal-bal-v">${_wal.bal==null?'…':_wal.bal}</span></b></div>
     <div class="gift-hd"><div class="wal-spark">${Array.from({length:16},(_,i)=>`<i style="--x:${(i*61)%100}%;--y:${(i*29)%100}%;--d:${(i*.3)%2.4}s"></i>`).join('')}</div>
       <div class="gift-av">${av?`<img src="${av}" alt="">`:_avHtml(pid,name)}</div></div>
     <div class="wal-t">Отправить подарок</div>
-    <div class="wal-sub">Дарите ${esc(name)} подарки — они будут видны в профиле.</div>
+    <div class="wal-sub">${esc(name)}</div>
     <div class="gift-body" id="giftBody"></div></div>`;
-  document.body.appendChild(w);requestAnimationFrame(()=>w.classList.add('show'));
-  _giftGrid(pid);_walLoad();
+  document.body.appendChild(w);window._giftMotion?.();
+  requestAnimationFrame(()=>w.classList.add('show'));
+  _giftGrid(pid);
+  _walLoad().then(()=>{if(w.isConnected&&w.querySelector('.gift-grid'))_giftGrid(pid);});
 }
 function _giftGrid(pid){
   const b=$('giftBody');if(!b)return;
-  b.innerHTML=`<div class="gift-grid">${Object.entries(_wal.gifts).map(([id,g])=>`<button class="gift-cell" onclick="_giftConfirm('${pid}','${id}')">
-      ${_giftSvg(id)}<span class="gift-price">${_msIco()}${g.price}</span></button>`).join('')}
-    <div class="gift-cell gift-soon"><span>Скоро новые подарки</span></div></div>`;
+  const ids=_giftAvailable();
+  const key=JSON.stringify(ids.map(id=>[id,_giftPrice(id),_giftTitle(id)]));
+  if(b.querySelector('.gift-grid')&&b._giftGridKey===key)return;
+  b._giftGridKey=key;
+  b.innerHTML=`<div class="gift-grid">${ids.map(id=>`<button class="gift-cell${id===WINTER_GIFT?' gift-winter':''}" data-item="${esc(id)}">
+      ${_giftSvg(id)}<span class="gift-name">${esc(_giftTitle(id))}</span>
+      <span class="gift-price">${_msIco()}${_giftPrice(id)}</span></button>`).join('')}</div>`;
+  for(const item of b.querySelectorAll('[data-item]'))item.onclick=()=>_giftConfirm(pid,item.dataset.item);
 }
 function _giftConfirm(pid,id){
-  const b=$('giftBody');if(!b)return;const price=_giftPrice(id),name=peerNames[pid]||('@'+pid);
+  const b=$('giftBody');if(!b||!_giftAvailable().includes(id))return;
+  const price=_giftPrice(id),limit=_giftAsPlush(id)?200-WINTER_HEADING.length-1:200;
+  b.closest('.gift-card').scrollTop=0;
   b.innerHTML=`<div class="gift-conf">${_giftSvg(id,'big')}
     <div class="gift-conf-t">${esc(_giftTitle(id))}</div>
-    <textarea class="lm-inp gift-msg" id="giftMsg" maxlength="200" placeholder="Подпись к подарку (необязательно)"></textarea>
+    <textarea class="lm-inp gift-msg" id="giftMsg" maxlength="${limit}" placeholder="Подпись к подарку (необязательно)"></textarea>
     <button class="gift-send" id="giftSend" onclick="_giftSend('${pid}','${id}')">Подарить за ${_msIco()} ${price}</button>
     <button class="wal-link" onclick="_giftGrid('${pid}')">Назад к подаркам</button>
     <div class="gift-note" id="giftNote"></div></div>`;
@@ -157,23 +235,30 @@ function _giftConfirm(pid,id){
 async function _giftSend(pid,id){
   const btn=$('giftSend');if(!btn||btn.disabled)return;
   btn.disabled=true;btn.classList.add('busy');
-  const text=($('giftMsg')?.value||'').trim();
+  const card=$('giftBody');
+  const wire=_giftRecord(id,($('giftMsg')?.value||'').trim());
+  const {gift,text}=wire;
   try{
-    const d=await api('/gift/send',{to:pid,gift:id,text});
+    const d=await api('/gift/send',{to:pid,...wire});
     _wal.bal=d.bal;document.querySelectorAll('.wal-bal-v').forEach(el=>el.textContent=d.bal);
     // сообщение-подарок в чат (у обоих)
     const ts=Date.now(),mid='g'+ts;
-    const msg={id:mid,sender:'me',ts,time:fmtTime(ts),status:'sent',gift:{id,gid:d.id,text,price:d.price}};
+    const msg={id:mid,sender:'me',ts,time:fmtTime(ts),status:'sent',gift:{id:gift,gid:d.id,text,price:d.price}};
     (chatHist[pid]=chatHist[pid]||[]).push(msg);
     if(activeChat===pid){appendMsg(msg);scrollDown();}
     updatePreview(pid,'Вы: Подарок',ts);saveAll();
-    if(typeof _mlPost==='function')_mlPost(pid,{id:mid,k:'gift',gift:id,gid:d.id,text,price:d.price,ts});
-    $('giftBody').innerHTML=`<div class="gift-conf gift-done">${_giftSvg(id,'big')}<div class="gift-conf-t">Подарок отправлен!</div><div class="wal-sub">${esc(peerNames[pid]||('@'+pid))} увидит его в чате и в профиле.</div><button class="gift-send" onclick="_giftClose()">Отлично</button></div>`;
+    if(typeof _mlPost==='function')_mlPost(pid,{id:mid,k:'gift',gift,gid:d.id,text,price:d.price,ts});
     delete _giftCache[pid];
+    if(!card?.isConnected||!btn.isConnected)return;
+    card.innerHTML=`<div class="gift-conf gift-done">${_giftSvg(id,'big')}<div class="gift-conf-t">Подарок отправлен!</div><div class="wal-sub">${esc(peerNames[pid]||('@'+pid))} увидит его в чате и в профиле.</div><button class="gift-send" onclick="_giftClose()">Отлично</button></div>`;
   }catch(e){toast(e.message||'Не удалось подарить');btn.disabled=false;btn.classList.remove('busy');
-    if(/мини-слоник/i.test(e.message||''))$('giftNote').textContent=e.message;}
+    if(/мини-слоник/i.test(e.message||'')&&btn.isConnected&&$('giftNote'))$('giftNote').textContent=e.message;}
 }
-function _giftClose(){const w=$('giftSheet');if(!w)return;w.classList.remove('show');setTimeout(()=>w.remove(),250);}
+function _giftClose(){
+  const w=$('giftSheet');if(!w)return;
+  w.classList.remove('show');
+  setTimeout(()=>{w.remove();window._giftMotion?.();},250);
+}
 
 // ── Сообщение-подарок в чате ──
 {const f=_appendBubble;_appendBubble=function(msg,container){
@@ -182,23 +267,27 @@ function _giftClose(){const w=$('giftSheet');if(!w)return;w.classList.remove('sh
   const isOut=msg.sender==='me';
   const wrap=document.createElement('div');wrap.className='msg '+(isOut?'out':'inc')+' msg-gift';wrap.dataset.msgId=msg.id;
   const peer=isOut?activeChat:(msg.senderId||activeChat);
-  const who=isOut?('для '+(peerNames[peer]||('@'+peer))):('от '+(msg.name||peerNames[peer]||('@'+peer)));
-  wrap.innerHTML=`<div class="msg-body"><div class="gift-bub" onclick="_giftView(${esc(JSON.stringify({gift:msg.gift.id,from:isOut?myUsername:peer,to:isOut?peer:myUsername,text:msg.gift.text||'',price:msg.gift.price||_giftPrice(msg.gift.id),ts:msg.ts,gid:msg.gift.gid||''})).replace(/"/g,'&quot;')})">
-      ${_giftSvg(msg.gift.id)}<div class="gift-bub-t">Подарок</div><div class="gift-bub-s">${esc(_giftTitle(msg.gift.id))} · ${esc(who)}</div>
-      ${msg.gift.text?`<div class="gift-bub-m">${esc(msg.gift.text)}</div>`:''}
+  const card=_giftDisplay({gift:msg.gift.id,from:isOut?myUsername:peer,to:isOut?peer:myUsername,text:msg.gift.text||'',price:msg.gift.price||_giftPrice(msg.gift.id),ts:msg.ts,gid:msg.gift.gid||''});
+  const who=(isOut?peerNames[peer]:(msg.name||peerNames[peer]))||('@'+peer);
+  wrap.innerHTML=`<div class="msg-body"><div class="gift-bub" onclick="_giftView(${esc(JSON.stringify(card)).replace(/"/g,'&quot;')})">
+      ${_giftSvg(card.gift)}<div class="gift-bub-t">${esc(_giftTitle(card.gift))}</div>
+      <div class="gift-bub-s">${isOut?'Получатель':'Отправитель'} · ${esc(who)}</div>
+      ${card.text?`<div class="gift-bub-m">${esc(card.text)}</div>`:''}
       <div class="gift-bub-b">Посмотреть</div><div class="msg-time">${esc(msg.time||'')}</div></div></div>`;
   c.appendChild(wrap);
 };}
 
 // ── Окно подарка (как в Telegram) ──
 function _giftView(g){
+  g=_giftDisplay(g);
   document.getElementById('giftSheet')?.remove();
   const mine=g.to===myUsername,fromName=g.from===myUsername?'Вы':(peerNames[g.from]||('@'+g.from));
   const w=document.createElement('div');w.id='giftSheet';w.className='gift-sheet';
   w.innerHTML=`<div class="gift-bd" onclick="_giftClose()"></div><div class="gift-card">
-    <button class="px-sheet-x" onclick="_giftClose()"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
+    <button class="px-sheet-x" aria-label="Закрыть" onclick="_giftClose()"><svg viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></button>
     <div class="gift-hd tall"><div class="wal-spark">${Array.from({length:16},(_,i)=>`<i style="--x:${(i*61)%100}%;--y:${(i*29)%100}%;--d:${(i*.3)%2.4}s"></i>`).join('')}</div>${_giftSvg(g.gift,'big')}</div>
     <div class="wal-t">${mine?'Подарок вам':'Подарок'}</div>
+    <div class="wal-sub">${esc(_giftTitle(g.gift))}</div>
     <div class="gift-tbl">
       <div><span>От</span><b>${esc(fromName)}</b></div>
       <div><span>Дата</span><b>${new Date(g.ts||Date.now()).toLocaleString('ru',{day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit'})}</b></div>
@@ -207,7 +296,8 @@ function _giftView(g){
     </div>
     ${mine&&g.gid?`<div class="gift-vis" id="giftVis">Подарок ${g.hidden?'скрыт из':'виден в'} вашем профиле. <a href="#" onclick="_giftHide('${esc(g.gid)}',${g.hidden?0:1});return false">${g.hidden?'Показать':'Скрыть'}</a></div>`:''}
     <button class="gift-send" onclick="_giftClose()">OK</button></div>`;
-  document.body.appendChild(w);requestAnimationFrame(()=>w.classList.add('show'));
+  document.body.appendChild(w);window._giftMotion?.();
+  requestAnimationFrame(()=>w.classList.add('show'));
 }
 async function _giftHide(gid,hide){
   try{await api('/gift/hide',{id:gid,hidden:!!hide});toast(hide?'Подарок скрыт из профиля':'Подарок снова в профиле');delete _giftCache[myUsername];_giftClose();}catch(e){toast(e.message);}
@@ -231,7 +321,7 @@ async function _giftsFill(owner){
   if(typeof _wallLoad==='function'){if(_wall[owner])_wall[owner].posts=[];_wallLoad(owner);}
   const list=await _giftsOf(owner);
   const box=document.querySelector(`.px-gifts[data-owner="${CSS.escape(owner)}"]`);if(!box)return;
-  const shown=list.filter(g=>owner===myUsername||!g.hidden);
+  const shown=list.filter(g=>owner===myUsername||!g.hidden).map(_giftDisplay);
   if(!shown.length)return;                                  // нет подарков — вкладки нет
   const tab=box.querySelector('.gift-tab');tab.hidden=false;tab.textContent='Подарки '+shown.length;
   const grid=box.querySelector('#pxGifts_'+CSS.escape(owner));

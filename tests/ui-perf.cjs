@@ -15,11 +15,7 @@ const shot = async (page, name) => {
   fs.mkdirSync(out, { recursive:true });
   await page.screenshot({path:path.join(out, name + '.png'), scale:'css'});
 };
-async function setup(browser) {
-  const ctx = await browser.newContext({
-    viewport:{width, height:Number(process.env.HEIGHT||844)}, deviceScaleFactor: mobile ? 2 : 1,
-    isMobile:mobile, hasTouch:mobile, serviceWorkers:'block'
-  });
+async function setup(ctx) {
   await ctx.routeWebSocket('**/*', ws => ws.close());
   await ctx.route('**/*', route => {
     const u = route.request().url();
@@ -33,7 +29,7 @@ async function setup(browser) {
       const localArt=process.env.LOCAL_ART?'<meta name="slon-art" content="1">':'';
       return route.fulfill({ contentType:'text/html', body:process.env.APK ? html.replace('<head>', '<head><base href="/site/">'+localArt):html });
     }
-    if (!/^(?:js\/[\w-]+\.js|style\.css|(?:icons|img)\/[\w/-]+\.(?:png|webp|svg))$/.test(file)) return route.abort();
+    if (!/^(?:js\/[\w-]+\.js|style\.css|(?:icons|img)\/[\w/-]+\.(?:png|webp|avif|svg))$/.test(file)) return route.abort();
     const local = path.join(root, file);
     return fs.existsSync(local) ? route.fulfill({path:local}) : route.abort();
   });
@@ -430,12 +426,24 @@ async function profile(page){
   for(const info of [byName,byPaint])console.log(Object.entries(info).sort((a,b)=>b[1]-a[1]).slice(0,13));
 }
 (async()=>{
-  const browser=process.env.WEBKIT ? await require('playwright').webkit.launch()
-    : await chromium.launch({channel:process.env.PW_CHANNEL==='bundled'?undefined:'chrome',headless:true});
+  const options={
+    viewport:{width, height:Number(process.env.HEIGHT||844)}, deviceScaleFactor: mobile ? 2 : 1,
+    isMobile:mobile, hasTouch:mobile, serviceWorkers:'block'
+  };
+  // Изолированный временный профиль. В приватном WebKit нельзя сохранить
+  // Blob в IndexedDB для проверки крупной обложки из локального файла.
+  const musicStorage=process.env.WEBKIT&&process.env.MUSIC_GLASS;
+  const webkit=require('playwright').webkit;
+  const browser=musicStorage?null:(process.env.WEBKIT?await webkit.launch()
+    :await chromium.launch({channel:process.env.PW_CHANNEL==='bundled'?undefined:'chrome',headless:true}));
+  let ctx;
   try{
-    const {page,errors}=await setup(browser);
+    ctx=musicStorage?await webkit.launchPersistentContext('',options):await browser.newContext(options);
+    const {page,errors}=await setup(ctx);
     if(process.env.DOCK_MENU)await require('./ui-dock-menu.cjs')(page,{shot,mobile});
     else if(process.env.TYPING)await require('./ui-typing.cjs')(page,{shot,mobile});
+    else if(process.env.ISLAND_MOTION)await require('./ui-island-motion.cjs')(page,{shot,mobile});
+    else if(process.env.WINTER_GIFT)await require('./ui-winter-gift.cjs')(page,{shot,mobile});
     else if(process.env.MUSIC_GLASS)await require('./ui-music-glass.cjs')(page,{shot,mobile});
     else if(process.env.GLASS_CHECK)await require('./ui-glass.cjs')(page,{shot,mobile});
     else if(process.env.LOOKS)await require('./ui-looks.cjs')(page,{shot,width});
@@ -447,5 +455,5 @@ async function profile(page){
     else if(process.env.PROFILE)await profile(page);
     else await bench(page);
     assert.deepEqual(errors,[]);
-  }finally{await browser.close();}
+  }finally{if(browser)await browser.close();else await ctx?.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

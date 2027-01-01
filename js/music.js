@@ -287,7 +287,7 @@ function _mmHook(){
   if(!_pxAudio||_mmHooked===_pxAudio)return;_mmHooked=_pxAudio;
   _pxAudio.addEventListener('ended',()=>{if(String(_pxAudioId).startsWith('mm_'))_mmStep(1);});
   ['play','pause','ended'].forEach(ev=>_pxAudio.addEventListener(ev,()=>{_mmBar();_mmPaintPlay();}));
-  _pxAudio.addEventListener('timeupdate',_mmBarProg);
+  for(const ev of ['timeupdate','playing','waiting','ratechange','seeking','seeked','durationchange'])_pxAudio.addEventListener(ev,_mmBarProg);
   if(typeof _fadeBind==='function')_fadeBind(_pxAudio);
   if('mediaSession' in navigator){
     const ms=navigator.mediaSession,h=(a,f)=>{try{ms.setActionHandler(a,f);}catch(e){}};
@@ -308,6 +308,7 @@ function _mmMediaSession(tr){
 // В компактном состоянии видны обложка и волна. При раскрытии доступны
 // перемотка и переключение. Обложка открывает полный плеер.
 let _islTr=null,_islOpen=false;
+const _islMotion=matchMedia('(prefers-reduced-motion:reduce)');
 {const f=_pxPlay;_pxPlay=async function(tr){const r=await f.apply(this,arguments);if(tr&&_pxAudio&&String(_pxAudioId)===String(tr.id)){_islTr=tr;_mmHook();_isl();}return r;};}
 const _islQueue=()=>_mm.cur&&_islTr&&_islTr.id===_mm.cur.id&&_mm.queue.length>1;
 function _musicPlayIcon(b,playing){
@@ -352,7 +353,7 @@ function _islPlace(w){
   w.style.setProperty('--isl-span',Math.max(0,Math.floor((rect?.width||innerWidth)-20))+'px');
 }
 function _islRemove(w){
-  clearTimeout(w._byeT);
+  clearTimeout(w._byeT);_progressStop(w);
   w._layout?.disconnect();w._morph?.cancel();
   document.removeEventListener('pointerdown',_islOutside,true);
   $('chatPane')?.classList.remove('has-island');
@@ -360,7 +361,7 @@ function _islRemove(w){
 }
 function _islMount(){
   const w=document.createElement('div');
-  w.id='slIsl';w.className='sl-isl';
+  w.id='slIsl';w.className='sl-isl isl-enter';
   w.onclick=e=>{
     // Состояние могло поменяться в обработчике кнопки. Старый SVG
     // уже отсоединён, а путь исходного события сохраняется до всплытия.
@@ -383,15 +384,28 @@ function _islMount(){
   return w;
 }
 function _islMorph(w,from){
+  // Один переход между двумя готовыми раскладками. Во время движения
+  // не меняем размеры текста, линзы и зоны нажатия на каждом кадре.
   w._morph?.cancel();
-  if(!from||!w.animate||document.body.classList.contains('perf-noanim')||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  // При возврате стекла не запускаем заново появление из нулевой прозрачности.
+  w._morph=null;w.classList.remove('isl-morph','isl-enter');
+  if(!from?.width||!w.animate||document.body.classList.contains('perf-noanim')||_islMotion.matches)return;
   const to=w.getBoundingClientRect();
-  const open=w.classList.contains('open');
-  const frame=(box,r)=>({width:box.width+'px',maxWidth:box.width+'px',height:box.height+'px',borderRadius:r+'px'});
-  const timing={duration:open?340:275,easing:'cubic-bezier(.2,.8,.2,1)'};
-  w._morph=w.animate([frame(from,open?21:38),frame(to,open?38:21)],timing);
-  for(const item of w.children)item.animate([{opacity:0,transform:'translateY(-4px)'},{opacity:1,transform:'none'}],
-    {duration:185,delay:open?78:35,fill:'backwards',easing:'ease-out'});
+  if(!to.width||!to.height)return;
+  const open=w.classList.contains('open'),sx=from.width/to.width,sy=from.height/to.height;
+  const r=Math.min(from.height/2,open?21:38);
+  const duration=open?335:270;
+  w.classList.add('isl-morph');
+  const flight=w._morph=w.animate([
+    {transform:'translateX(-50%) scale('+sx+','+sy+')',borderRadius:r/sx+'px / '+r/sy+'px'},
+    {transform:'translateX(-50%) scale(1,1)',borderRadius:(open?38:21)+'px'}
+  ],{duration,easing:'cubic-bezier(.2,.8,.2,1)'});
+  flight.onfinish=flight.oncancel=()=>{
+    if(w._morph!==flight)return;
+    w._morph=null;w.classList.remove('isl-morph');
+  };
+  for(const item of w.children)item.animate([{opacity:0,transform:'translateY(-3px)'},{opacity:1,transform:'translateY(0)'}],
+    {duration:166,delay:open?96:76,fill:'backwards',easing:'ease-out'});
 }
 function _isl(){
   const on=_islTr&&_pxAudio&&String(_pxAudioId)===String(_islTr.id)&&
@@ -402,17 +416,19 @@ function _isl(){
   document.body.classList.remove('mm-mini-on');
   if(m&&on&&_mobPl()){
     if(!m.classList.contains('suck')){
-      m.classList.add('suck');clearTimeout(m._t);
+      _progressStop(m);m.classList.add('suck');clearTimeout(m._t);
       m._t=setTimeout(()=>m.remove(),420);
     }
-  }else m?.remove();
+  }else if(m){_progressStop(m);m.remove();}
   if(!on){if(w&&!w.classList.contains('bye')){w.classList.add('bye');clearTimeout(w._byeT);w._byeT=setTimeout(()=>{if(w.classList.contains('bye'))_islRemove(w);},250);}return;}
   if(!w)w=_islMount();
   clearTimeout(w._byeT);w.classList.remove('bye');
   const t=_islTr,pl=!_pxAudio.paused,q=_islQueue(),key=[t.id,_islOpen,q].join('|');
   const from=w.classList.contains('open')!==_islOpen?w.getBoundingClientRect():null;
   w.classList.toggle('open',_islOpen);w.classList.toggle('playing',pl);
-  if(w.dataset.k!==key||w._toneSrc!==t.cover){
+  const changed=w.dataset.track!==String(t.id)||w._toneSrc!==t.cover;
+  if(w.dataset.k!==key||changed){
+    _progressStop(w);
     w.dataset.k=key;w.dataset.track=String(t.id);
     w.tabIndex=_islOpen?-1:0;
     w.setAttribute('role',_islOpen?'group':'button');
@@ -424,7 +440,7 @@ function _isl(){
         <button class="isl-expand" onclick="_islCollapse();_fpOpen()" title="Открыть плеер">${cv}
           <span class="isl-t"><b>${esc(t.title||'')}</b><span>${esc(t.artist||'')}</span></span></button>
         <button class="isl-fold" onclick="_islCollapse()" title="Свернуть" aria-label="Свернуть">${_islWave}</button></div>
-      <div class="isl-prog"><span id="islT">0:00</span><input type="range" aria-label="Перемотка" id="islR" min="0" max="1000" value="0" oninput="_islSeek(this.value)"><span id="islD">0:00</span></div>
+      <div class="isl-prog"><span id="islT">0:00</span><div class="isl-track"><div class="isl-rail"><i class="isl-progress-ink"></i></div><input type="range" aria-label="Перемотка" id="islR" min="0" max="1000" value="0" oninput="_islSeek(this.value)"></div><span id="islD">0:00</span></div>
       <div class="isl-ctl">
         <button id="islLike" onclick="_islTr?.mm&&_mxLike(_islTr.mm)"></button>
         <button aria-label="Предыдущий трек" onclick="_islStep(-1)"${q?'':' class="dim"'}>${_MM_ICO.prev}</button>
@@ -436,7 +452,7 @@ function _isl(){
     _musicTone(w,t.cover);
     if(_islOpen)_islLikePaint();
     if(from)_islMorph(w,from);
-    _mmMediaSession(t);
+    if(changed)_mmMediaSession(t);
   }
   if(_islOpen)_musicPlayIcon(w.querySelector('.isl-pp'),pl);
   if($('mmFp'))_fpPaint();
@@ -446,6 +462,7 @@ function _islProg(){
   if(!_pxAudio)return;
   _miniProg();_fpProg();_msPos();const d=_pxAudio.duration,t=_pxAudio.currentTime;
   _musicProgress('isl',t,d);
+  if(_islOpen)_progressInk($('islR')?.parentNode.querySelector('i'));
 }
 // Размер зоны захвата не зависит от толщины нарисованной дорожки.
 // Во время перетягивания ползунок — источник позиции, в том числе у Media3.
@@ -1189,7 +1206,7 @@ const _FP_ICO={
 function _mini(on){
   document.body.classList.toggle('mm-mini-on',!!on);   // место под плеер в ленте сообщений
   let m=$('mmMini');
-  if(!on){if(m){m.classList.remove('show');clearTimeout(m._t);m._t=setTimeout(()=>{if(!m.classList.contains('show'))m.remove();},300);}return;}
+  if(!on){if(m){_progressStop(m);m.classList.remove('show');clearTimeout(m._t);m._t=setTimeout(()=>{if(!m.classList.contains('show'))m.remove();},300);}return;}
   if(!m){m=document.createElement('div');m.id='mmMini';m.className='mm-mini';
     m.innerHTML=`<div class="mm-mini-cv"></div><div class="mm-mini-t"><b></b><span></span></div>
       <button class="mm-mini-pp" onclick="event.stopPropagation();_islToggle()"></button><div class="mm-mini-prog"><i></i></div>`;
@@ -1204,8 +1221,45 @@ function _mini(on){
   _miniProg();
   if($('mmFp'))_fpPaint();
 }
-function _miniProg(){const i=document.querySelector('#mmMini .mm-mini-prog i');if(i&&_pxAudio&&isFinite(_pxAudio.duration))i.style.transform='scaleX('+(_pxAudio.currentTime/_pxAudio.duration)+')';}
-
+// Дорожка движется на частоте композитора. События аудио только
+// сверяют часы, включая перемотку, паузу и редкие отсчёты Media3.
+function _progressStop(root){
+  const ink=root.querySelector('.isl-progress-ink,.mm-mini-prog i');
+  if(ink?._clock){ink._clock.cancel();ink._clock=null;}
+}
+function _progressInk(ink){
+  const audio=_pxAudio;
+  if(!ink||!audio)return;
+  const d=audio.duration,valid=Number.isFinite(d)&&d>0;
+  const time=valid?Math.max(0,Math.min(d,audio.currentTime||0)):0;
+  const rate=audio.playbackRate||1;
+  let clock=ink._clock;
+  if(!valid||!ink.animate||audio.paused||audio.seeking||audio.readyState<3||audio._st?.playing===false||
+     document.hidden||document.body.classList.contains('perf-noanim')||_islMotion.matches){
+    clock?.cancel();ink._clock=null;
+    ink.style.transform='scaleX('+(valid?time/d:0)+')';
+    return;
+  }
+  if(!clock||ink._duration!==d||clock.playState==='finished'&&time<d){
+    clock?.cancel();
+    ink._duration=d;
+    clock=ink._clock=ink.animate([{transform:'scaleX(0)'},{transform:'scaleX(1)'}],{duration:d*1000,fill:'both'});
+    clock.currentTime=time*1000;
+  }
+  if(clock.playbackRate!==rate)clock.playbackRate=rate;
+  if(Math.abs(clock.currentTime-time*1000)>80)clock.currentTime=time*1000;
+}
+function _miniProg(){
+  const m=$('mmMini');
+  if(m&&m.classList.contains('show')&&!m.classList.contains('suck'))_progressInk(m.querySelector('.mm-mini-prog i'));
+}
+function _islProgressSync(){
+  if(!_islTr)return;
+  _miniProg();
+  if(_islOpen)_progressInk($('islR')?.parentNode.querySelector('i'));
+}
+document.addEventListener('visibilitychange',_islProgressSync);
+_islMotion.addEventListener('change',_islProgressSync);
 addEventListener('resize',()=>{if(!_islTr)return;_isl();});
 
 // ── полноэкранный плеер ──
@@ -1213,7 +1267,7 @@ let _fpLyOn=false,_fpLines=null,_fpIdx=-2,_fpKey='';
 function _fpClose(){
   const w=$('mmFp');if(!w)return;
   w.style.transform='';w.classList.remove('show');$('mmMini')?.classList.remove('hid');
-  setTimeout(()=>{if(!w.classList.contains('show'))w.remove();},480);
+  setTimeout(()=>{if(!w.classList.contains('show')){w._lySize?.disconnect();w.remove();}},480);
 }
 // свайп вниз — свернуть
 function _fpSwipe(w){
@@ -1221,6 +1275,32 @@ function _fpSwipe(w){
   w.addEventListener('touchstart',e=>{if(e.target.closest('input,button,.fp-ly,.fp-prog'))return;y0=e.touches[0].clientY;dy=0;w.classList.add('drag');},{passive:true});
   w.addEventListener('touchmove',e=>{if(y0==null)return;dy=Math.max(0,e.touches[0].clientY-y0);w.style.transform='translateY('+dy+'px)';},{passive:true});
   w.addEventListener('touchend',()=>{if(y0==null)return;y0=null;w.classList.remove('drag');if(dy>110)_fpClose();else w.style.transform='';});
+}
+// Библиотека и фон по-прежнему используют миниатюру. На большом экране
+// берём только встроенную обложку уже скачанного файла, без сетевого запроса.
+async function _fpFullArt(track,thumb){
+  if(!thumb||!track.mm||!matchMedia('(min-width:655px)').matches)return;
+  const item=_mmFind(track.mm);
+  if(!item?.local||item.friend)return;
+  let src='';
+  try{
+    if(thumb.complete&&thumb.decode)await thumb.decode().catch(()=>{});
+    if(!thumb.isConnected||thumb.naturalWidth>=850)return;
+    const audio=(await _mmGetRec(item.id))?.audio;
+    if(!audio?.size||!thumb.isConnected)return;
+    const header=await audio.slice(0,10).arrayBuffer(),b=new Uint8Array(header);
+    if(b.length!==10||b[0]!==73||b[1]!==68||b[2]!==51)return;
+    const size=10+(b[6]<<21)+(b[7]<<14)+(b[8]<<7)+b[9];
+    const {cover}=_id3Read(await audio.slice(0,Math.min(size,2*1024*1024)).arrayBuffer());
+    if(!cover?.size||!thumb.isConnected||!/^image\/(?:jpeg|png|webp)$/i.test(cover.type))return;
+    const full=new Image();full.alt='';full.decoding='async';
+    full.src=src=URL.createObjectURL(cover);
+    await full.decode();
+    if(thumb.isConnected&&full.naturalWidth>(thumb.naturalWidth||0)&&full.naturalHeight>(thumb.naturalHeight||0)){
+      thumb.replaceWith(full);
+    }
+  }catch(e){ /* С миниатюрой плеер работает и без ID3. */ }
+  finally{if(src)URL.revokeObjectURL(src);}
 }
 function _fpPaint(){
   const w=$('mmFp'),t=_islTr;if(!w||!t)return;
@@ -1230,6 +1310,7 @@ function _fpPaint(){
   if(changed||w._cover!==cover){
     w._cover=cover;
     $('fpCover').innerHTML=t.cover?`<img src="${esc(t.cover)}" alt="">`:`<span class="mm-cv-none">${_MM_ICO.note}</span>`;
+    _fpFullArt(t,$('fpCover').firstElementChild);
     $('fpTitle').textContent=t.title||'';$('fpArtist').textContent=t.artist||'';
     $('fpBg').style.background='';w.style.setProperty('--kara','#ffffff');_setMusicPalette(w,null);
     $('fpBg').style.setProperty('--fp-cov',t.cover?'url("'+String(t.cover).replace(/"/g,'%22')+'")':'none');
@@ -1281,11 +1362,20 @@ function _fpProg(){
   _musicProgress('fp',t,d);
   if(_fpLyOn){_fpLyTick();_fpLyLoop();}
 }
-// ── текст на месте обложки ──
+// На широком экране обложка остаётся слева от текста.
 function _fpLyToggle(){
   const w=$('mmFp');if(!w)return;
   _fpLyOn=!_fpLyOn;w.classList.toggle('ly',_fpLyOn);$('fpLyB')?.setAttribute('aria-pressed',String(_fpLyOn));$('fpLyB')?.classList.toggle('on',_fpLyOn);
-  if(_fpLyOn)_fpLyLoop();
+  if(_fpLyOn){
+    const box=$('fpLy');box._u=0;
+    if(!w._lySize&&typeof ResizeObserver==='function'){
+      w._lySize=new ResizeObserver(()=>{
+        if(_fpLyOn&&w.isConnected&&_fpLines?.length){_fpIdx=-2;_fpLyTick(true);}
+      });
+      w._lySize.observe(box);
+    }
+    _fpLyLoop();
+  }
   if(_fpLyOn){if(!_fpLines)_fpLyLoad();else{_fpIdx=-2;_fpLyTick(true);}}
 }
 function _fpOff(){   // сдвиг: полный трек — 0, отрывок — если подстраивали в караоке
@@ -1294,6 +1384,7 @@ function _fpOff(){   // сдвиг: полный трек — 0, отрывок 
 }
 async function _fpLyLoad(){
   const box=$('fpLy'),t=_islTr,key=_fpKey;if(!box||!t)return;
+  box._u=0;box.scrollTop=0;box._lyrics=null;
   box.innerHTML='<div class="fp-ly-msg">Ищем текст…</div>';
   let hit;
   try{hit=await _lrcFind(t);}

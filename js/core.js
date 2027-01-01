@@ -953,7 +953,7 @@ SLON PREMIUM: платная подписка даёт 19 эксклюзивны
 
 МУЗЫКА: встроенный стриминг музыки с поиском треков, плейлистами, текстами песен и караоке в реальном времени, фоновым воспроизведением и мини-плеером.
 
-ПОДАРКИ И СЛОНИКИ: система подарков в профиле — можно дарить коллекционных слоников (включая лимитированную хеллоуинскую коллекцию) за минислоники.
+ПОДАРКИ И СЛОНИКИ: система подарков в профиле — можно дарить коллекционных слоников за минислоники.
 
 ДОКБАР: на мобильных устройствах внизу экрана расположен удобный стеклянный докбар в стиле iOS для мгновенного перехода в Чаты, Контакты, Музыку и Настройки.
 
@@ -1601,6 +1601,17 @@ let _vrSignalListeners=[]; // unsub functions
 
 // ═══ CORE UTILS ═══
 
+// Сезонный набор больше не показываем. Текст в истории остаётся исходным.
+function _visibleMessageText(text){
+  if(typeof text!=='string'||!text.includes(':h-'))return text;
+  const clean=text.replace(/:h-(?:pumpkin|ghost|bat|skull|spider|hat|cauldron|candle|candy|cat|potion|eye|sugar):/g,'');
+  if(clean===text)return text;
+  return clean.trim()||'Эмодзи недоступен';
+}
+// Обычные символы, набранные на клавиатуре, в переписке не подменяем.
+function _seasonalEmoji(e){
+  return typeof e==='string'&&/^(?:h:|🎃|👻|🦇|🕸|🧛|🧟|⚰|🪦)/u.test(e);
+}
 function toast(msg,dur=3000){document.querySelector('.toast')?.remove();const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),dur);}
 
 function saveAll(){

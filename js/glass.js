@@ -2,32 +2,53 @@
 // Размытие под стеклом (backdrop-filter) пересчитывается на каждом кадре прокрутки, и цена растёт с радиусом.
 // Поэтому всё стекло берёт параметры из общих переменных (style.css, «Жидкое стекло»), а уровень подбирается:
 //   max  — полное размытие;  lite — слабее размытие, плотнее подложка;  off — без размытия, только «стекло»-подложка.
-// Авто: слабое железо → сразу lite; при прокрутке проседают кадры → шаг вниз (запоминаем).
-// Вручную: Настройки → Общие → Стекло (localStorage sl_glass = auto|max|lite|off).
+// На ПК снижаем качество только на время сеанса. Старые оценки по
+// прокрутке не должны навсегда отключать стекло после смены устройства.
 (function(){
   const K='sl_glass',KA='sl_glass_auto_v2';
+  const desktop=matchMedia('(hover:hover) and (pointer:fine)').matches||/Windows NT|Electron\//.test(navigator.userAgent);
   const opaque=matchMedia('(prefers-reduced-transparency:reduce)');
   const get=k=>{try{return localStorage.getItem(k)||'';}catch(e){return '';}};
   const set=(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}};
+  const mode=()=>get(K)||'auto';
+  let temporary='';
   function tier(){
-    if(opaque.matches)return 'off';
-    const m=get(K)||'auto';
+    if(opaque.matches||document.body?.classList.contains('perf-noblur'))return 'off';
+    const m=mode();
     if(m!=='auto')return m;
-    const a=get(KA);if(a)return a;
+    const a=desktop?temporary:get(KA);if(a)return a;
     const weak=(navigator.deviceMemory&&navigator.deviceMemory<=4)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=4);
     return weak?'lite':'max';
+  }
+  function status(){
+    let s;
+    if(opaque.matches)s='Прозрачность отключена в настройках системы';
+    else if(mode()==='off')s='Стекло отключено';
+    else if(document.body?.classList.contains('perf-noblur'))s='Размытие выключено в настройках производительности';
+    else if(tier()==='off')s='Авто отключило размытие для плавной прокрутки';
+    else if(tier()==='lite')s='Сейчас включено лёгкое стекло';
+    else s='Сейчас включено полное стекло';
+    return location.protocol==='file:'?s+' · Локальная версия':s;
   }
   function apply(){
     const t=tier(),b=document.body;if(!b)return;
     b.classList.toggle('glass-lo',t==='lite');
     b.classList.toggle('glass-off',t==='off');
-    auto=(get(K)||'auto')==='auto'&&t!=='off';frames=[];bad=0;
+    auto=mode()==='auto'&&t!=='off'&&(!desktop||t!=='lite');frames=[];bad=0;last=0;
+    const line=document.getElementById('glassStatus');if(line)line.textContent=status();
     window._glassRefresh?.();
   }
   opaque.addEventListener('change',apply);
   window._glassApply=apply;
-  window._glassMode=()=>get(K)||'auto';
-  window._glassSet=m=>{set(K,m);if(m==='auto')try{localStorage.removeItem(KA);}catch(e){}apply();};
+  window._glassMode=mode;
+  window._glassStatus=status;
+  window._glassSet=m=>{
+    set(K,m);temporary='';
+    if(m==='auto')try{localStorage.removeItem(KA);}catch(e){}
+    if(typeof _perfApply!=='function'){apply();return;}
+    if((m==='lite'||m==='max')&&!myPerf.blur){myPerf.blur=true;LS.set('sl_perf',myPerf);}
+    _perfApply();
+  };
   // Серии реальных жестов. Замер заканчивается вскоре после остановки,
   // иначе кадры простоя скрывают рывки. Размер выборки ограничен и на 120 Гц.
   let on=false,frames=[],last=0,bad=0,until=0,auto=true;
@@ -47,7 +68,8 @@
       if(bad>=2){
         bad=0;
         const cur=tier();
-        if(cur!=='off'){set(KA,cur==='max'?'lite':'off');apply();}
+        if(desktop)temporary='lite';else if(cur!=='off')set(KA,cur==='max'?'lite':'off');
+        apply();
       }
     }
     requestAnimationFrame(loop);
@@ -462,10 +484,10 @@ _glassTintChange(_glassTint());
 // Пункт в настройках: Общие → Стекло
 function _glassPicks(){
   const cur=_glassMode();
-  const opts=[['auto','Авто','Подстраивается под телефон'],['max','Максимум','Преломление фона и блики'],['lite','Лёгкое','Меньше нагрузки'],['off','Без размытия','Самое быстрое']];
+  const opts=[['auto','Авто','Подстраивается под устройство'],['max','Максимум','Преломление фона и блики'],['lite','Лёгкое','Меньше нагрузки'],['off','Без размытия','Самое быстрое']];
   const slider='<label class="glass-tone"><span>Тонировка</span><input type="range" min="0" max="100" value="'+_glassTint()+'" oninput="_glassTintChange(this.value)" onchange="_glassTintChange(this.value,true)"><span>Прозрачно</span><span>Плотно</span></label>';
   return opts.map(([k,t,s])=>`<div class="sp-pick${cur===k?' sel':''}" onclick="_glassPick('${k}',this)">
-    <div class="sp-pick-txt">${t}<div class="sp-row-sub">${s}</div></div><div class="sp-pick-radio"></div></div>`).join('')+slider;
+    <div class="sp-pick-txt">${t}<div class="sp-row-sub">${s}</div></div><div class="sp-pick-radio"></div></div>`).join('')+slider+'<div class="sp-row-sub glass-status" id="glassStatus" role="status">'+_glassStatus()+'</div>';
 }
 function _glassPick(k,el){
   _glassSet(k);

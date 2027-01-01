@@ -13,14 +13,14 @@ const files=['style.css','manifest.json','sw.js','privacy.html','terms.html'];
 const mime={
   '.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8',
   '.json':'application/json; charset=utf-8','.html':'text/html; charset=utf-8',
-  '.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml'
+  '.png':'image/png','.webp':'image/webp','.avif':'image/avif','.svg':'image/svg+xml'
 };
 function walk(dir){
   for(const entry of fs.readdirSync(path.join(ROOT,dir),{withFileTypes:true})){
     if(entry.name.startsWith('.'))continue;
     const rel=path.posix.join(dir,entry.name);
     if(entry.isDirectory())walk(rel);
-    else if(entry.isFile()&&(dir==='js'||dir.startsWith('js/')?/\.js$/i:/\.(?:png|webp|svg)$/i).test(rel))files.push(rel);
+    else if(entry.isFile()&&(dir==='js'||dir.startsWith('js/')?/\.js$/i:/\.(?:png|webp|avif|svg)$/i).test(rel))files.push(rel);
   }
 }
 for(const dir of ['js','icons','img'])walk(dir);

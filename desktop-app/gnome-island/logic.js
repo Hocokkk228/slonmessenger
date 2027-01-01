@@ -9,8 +9,13 @@ export function parseLrc(text) {
     return lines.sort((a, b) => a.time - b.time);
 }
 export function lineAt(lines, position, duration) {
-    let i = -1;
-    for (let n = 0; n < lines.length && lines[n].time <= position; n++) i = n;
+    let lo = 0, hi = lines.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (lines[mid].time <= position) lo = mid + 1;
+        else hi = mid;
+    }
+    const i = lo - 1;
     if (i < 0) return {index: -1, progress: 0};
     const end = lines[i + 1]?.time ?? (duration > lines[i].time ? duration : lines[i].time + 4);
     return {index: i, progress: Math.max(0, Math.min(1, (position - lines[i].time) / Math.max(0.2, end - lines[i].time)))};

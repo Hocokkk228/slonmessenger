@@ -600,7 +600,7 @@ function _avTestSound(btn){
 let myStickerCfg={};
 function _spStickers(){
   const c=myStickerCfg;
-  const packs=[['e:','Слоники'],['c:','Надписи'],['h:','Хеллоуин']]
+  const packs=[['e:','Слоники'],['c:','Надписи']]
     .map(([prefix,label])=>({label,ids:Object.keys(RX_CUSTOM).filter(id=>id.startsWith(prefix))}))
     .filter(p=>p.ids.length);
   const rows=packs.map(p=>`<div class="sp-pick sp-row-static"><div class="sp-pick-av sp-wp-ico">${rxHtml(p.ids[0])}</div>
@@ -629,10 +629,18 @@ function _perfApply(){
   const b=document.body.classList;
   b.toggle('perf-noanim',myPerf.level===0||!myPerf.ui);
   b.toggle('perf-fast',myPerf.level===1&&myPerf.ui);
-  b.toggle('perf-noblur',myPerf.level===0||!myPerf.blur);
+  const glass=window._glassMode?.();
+  b.toggle('perf-noblur',glass!=='max'&&glass!=='lite'&&(myPerf.level===0||!myPerf.blur));
   b.toggle('perf-nosmooth',!myPerf.smooth);
-  window._glassRefresh?.();
+  if(window._glassApply)_glassApply();else window._glassRefresh?.();
   window._winterRefresh?.();
+  window._giftMotion?.();
+  window._islProgressSync?.();
+}
+function _perfChecked(k){
+  if(k!=='blur')return myPerf[k];
+  const mode=window._glassMode?.();
+  return mode==='max'||mode==='lite'||(mode!=='off'&&myPerf.blur);
 }
 function _spAnimations(){
   const items=[
@@ -641,7 +649,7 @@ function _spAnimations(){
     ['smooth','Плавная прокрутка','scroll','Плавная прокрутка чатов и настроек']
   ];
   const rows=items.map(([k,t,ico,d])=>`<div class="perf-item">
-      <div class="sp-row" onclick="_perfFlag('${k}',this)"><div class="sp-check${myPerf[k]?' on':''}">${_spSvg('check')}</div>
+      <div class="sp-row" onclick="_perfFlag('${k}',this)"><div class="sp-check${_perfChecked(k)?' on':''}">${_spSvg('check')}</div>
         <div class="sp-row-txt"><div class="sp-row-title">${t}</div></div>
         <button class="perf-exp" onclick="event.stopPropagation();this.closest('.perf-item').classList.toggle('open')">${_spSvg('expand')}</button></div>
       <div class="bh-list"><div class="bh-inner perf-desc">${d}</div></div></div>`).join('');
@@ -661,7 +669,12 @@ function _perfPaint(){
   document.querySelectorAll('.perf-lbls span').forEach(s=>s.classList.toggle('sel',s.dataset.l===String(myPerf.level)));
 }
 function _perfLevel(v){myPerf.level=+v;LS.set('sl_perf',myPerf);_perfApply();_perfPaint();}
-function _perfFlag(k,row){myPerf[k]=!myPerf[k];LS.set('sl_perf',myPerf);row.querySelector('.sp-check').classList.toggle('on',myPerf[k]);_perfApply();}
+function _perfFlag(k,row){
+  myPerf[k]=!_perfChecked(k);LS.set('sl_perf',myPerf);
+  row.querySelector('.sp-check').classList.toggle('on',myPerf[k]);
+  if(k==='blur'&&window._glassMode&&_glassMode()!=='auto')_glassSet('auto');
+  else _perfApply();
+}
 
 // ════════════════════════════════════════
 // ── ЭМОДЗИ В ПОЛЕ ВВОДА + КНОПКА «ВНИЗ» ──
@@ -675,7 +688,7 @@ function _toggleEmojiPanel(e){
     const list=typeof Intl.Segmenter==='function'
       ?[...new Intl.Segmenter('ru',{granularity:'grapheme'}).segment(_EMOJIS)].map(x=>x.segment)
       :[..._EMOJIS];
-    p.innerHTML=list.map(em=>`<button onclick="_insertEmoji('${em}')">${em}</button>`).join('');
+    p.innerHTML=list.filter(em=>!_seasonalEmoji(em)).map(em=>`<button onclick="_insertEmoji('${em}')">${em}</button>`).join('');
     p.dataset.ready='1';
   }
   p.classList.toggle('show');
@@ -826,35 +839,60 @@ function _islandPos(){
 }
 function _islandInit(){
   const el=$('miniCall');if(!el||el.dataset.ready)return;el.dataset.ready='1';
-  let sx=0,sy=0,ox=0,oy=0,moved=false,down=false;
+  let drag=null,frame=0;
+  function paint(){
+    frame=0;
+    if(drag)el.style.translate=(drag.x-drag.left)+'px '+(drag.y-drag.top)+'px';
+  }
   el.addEventListener('pointerdown',e=>{
-    if(e.target.closest('button'))return;
-    down=true;moved=false;sx=e.clientX;sy=e.clientY;ox=el.offsetLeft;oy=el.offsetTop;
-    el.setPointerCapture(e.pointerId);el.classList.add('grab');
+    if(drag||e.button!==0||e.target.closest('button'))return;
+    el._flight?.cancel();
+    el.classList.remove('pop');
+    const left=el.offsetLeft,top=el.offsetTop;
+    drag={id:e.pointerId,sx:e.clientX,sy:e.clientY,left,top,x:left,y:top,
+      maxX:innerWidth-el.offsetWidth-8,maxY:innerHeight-el.offsetHeight-8,moved:false};
+    el.setPointerCapture(e.pointerId);
   });
   el.addEventListener('pointermove',e=>{
-    if(!down)return;
-    const dx=e.clientX-sx,dy=e.clientY-sy;
-    if(!moved&&Math.hypot(dx,dy)<5)return;
-    moved=true;
-    const x=Math.max(8,Math.min(window.innerWidth-el.offsetWidth-8,ox+dx));
-    const y=Math.max(8,Math.min(window.innerHeight-el.offsetHeight-8,oy+dy));
-    el.style.left=x+'px';el.style.top=y+'px';
+    if(!drag||drag.id!==e.pointerId)return;
+    const dx=e.clientX-drag.sx,dy=e.clientY-drag.sy;
+    if(!drag.moved){
+      if(Math.hypot(dx,dy)<5)return;
+      drag.moved=true;el.classList.add('grab');
+    }
+    drag.x=Math.max(8,Math.min(drag.maxX,drag.left+dx));
+    drag.y=Math.max(8,Math.min(drag.maxY,drag.top+dy));
+    if(!frame)frame=requestAnimationFrame(paint);
   });
-  const up=()=>{
-    if(!down)return;down=false;el.classList.remove('grab');
-    if(moved){LS.set('sl_islandPos',{x:el.offsetLeft,y:el.offsetTop});return;}
-    _islandToggle(); // просто тап — разворачиваем/сворачиваем
+  const finish=e=>{
+    if(!drag||e.pointerId!==drag.id)return;
+    const {x,y,moved}=drag;drag=null;
+    cancelAnimationFrame(frame);frame=0;
+    el.style.removeProperty('translate');el.classList.remove('grab');
+    if(moved){
+      el.style.left=x+'px';el.style.top=y+'px';
+      LS.set('sl_islandPos',{x,y});
+    }else if(e.type==='pointerup')_islandToggle();
   };
-  el.addEventListener('pointerup',up);el.addEventListener('pointercancel',up);
-  window.addEventListener('resize',()=>{if(el.classList.contains('show'))_islandPos();});
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])el.addEventListener(event,finish);
+  window.addEventListener('resize',()=>{
+    if(drag)finish({pointerId:drag.id});
+    if(el.classList.contains('show'))_islandPos();
+  });
 }
 function _islandToggle(force){
   const el=$('miniCall');if(!el)return;
   const open=force??!el.classList.contains('open');
-  el.classList.toggle('open',open);
-  // После изменения ширины островок не должен вылезти за край экрана
-  setTimeout(_islandPos,20);setTimeout(_islandPos,300);
+  if(el.classList.contains('open')===open)return;
+  const before=el.getBoundingClientRect();
+  el._flight?.cancel();el.classList.toggle('open',open);_islandPos();
+  if(!el.animate||!before.width||document.body.classList.contains('perf-noanim')||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  const end=el.getBoundingClientRect();
+  if(!end.width||!end.height)return;
+  const sx=before.width/end.width,sy=before.height/end.height;
+  const start='translate('+(before.x-end.x)+'px,'+(before.y-end.y)+'px) scale('+sx+','+sy+')';
+  el._flight=el.animate([{transformOrigin:'0 0',transform:start},{transformOrigin:'0 0',transform:'none'}],
+    {duration:275,easing:'cubic-bezier(.2,.8,.2,1)'});
 }
 // Нажатие на кнопку островка — «пружинка»
 function _islandBtn(btn){btn.classList.remove('tap');void btn.offsetWidth;btn.classList.add('tap');}

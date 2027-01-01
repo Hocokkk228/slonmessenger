@@ -56,11 +56,11 @@ function rebuildSidebar(){
     const hist=chatHist[id]=hist0.filter(m=>!(m&&m.sender==='system'&&/^(Подключение|Соединение установлено|Собеседник отключился)/.test(m.text||'')));
     if(!hist.length)continue;
     const last=hist[hist.length-1];
-    if(last)updatePreview(id,last.sender==='me'?'Вы: '+(last.text||'').slice(0,28):(last.text||'').slice(0,28));
+    if(last)updatePreview(id,last.sender==='me'?'Вы: '+(_visibleMessageText(last.text)||'').slice(0,28):(_visibleMessageText(last.text)||'').slice(0,28));
   }
   for(const[id,hist]of Object.entries(grpHist)){
     if(!hist?.length)continue;
-    updatePreview(id,(hist[hist.length-1].text||'').slice(0,28));
+    updatePreview(id,(_visibleMessageText(hist[hist.length-1].text)||'').slice(0,28));
   }
 }
 
@@ -409,6 +409,7 @@ function updateSbAvatar(pid){
 }
 
 function updatePreview(id,txt,ts){
+  txt=_visibleMessageText(txt);
   const el=$('sbp-'+id);if(el&&el.textContent!==txt)el.textContent=txt;
   // Update time
   if(ts){

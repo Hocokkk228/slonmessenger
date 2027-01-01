@@ -10,6 +10,7 @@ function fmtDateSeparator(ts){
 }
 
 function linkify(text){
+  text=_visibleMessageText(text);
   if(!text)return '';
   const urlRegex=/(\bhttps?:\/\/[^\s<>"']+|\bwww\.[^\s<>"']+)/gi;
   let lastIndex=0, out='';
@@ -426,7 +427,7 @@ function closeMsgMenu(){$('chatCtxMenu')?.classList.remove('show');_msgMenuTarge
 // ── Ответ на сообщение (как в Telegram): над полем ввода плавно выезжает цитата ──
 let _replyTo=null;
 function _replySnippet(m){
-  return m.text||(m.photoId?'Фото':m.voiceData?'Голосовое':m.slonData?'Кружок':m.fileInfo?(''+m.fileInfo.name):'Сообщение');
+  return _visibleMessageText(m.text)||(m.photoId?'Фото':m.voiceData?'Голосовое':m.slonData?'Кружок':m.fileInfo?(''+m.fileInfo.name):'Сообщение');
 }
 function _replyName(m){return m.sender==='me'?(myNick||'Вы'):(m.name||peerNames[m.senderId]||peerNames[activeChat]||'');}
 function startReply(m){
@@ -452,7 +453,7 @@ function jumpToMsg(id){
 }
 function _replyHtml(r){
   if(!r)return '';
-  return `<div class="msg-reply" onclick="event.stopPropagation();jumpToMsg('${String(r.id).replace(/[^\w-]/g,'')}')"><b>${esc(r.name||'')}</b><span>${esc(r.text||'')}</span></div>`;
+  return `<div class="msg-reply" onclick="event.stopPropagation();jumpToMsg('${String(r.id).replace(/[^\w-]/g,'')}')"><b>${esc(r.name||'')}</b><span>${esc(_visibleMessageText(r.text)||'')}</span></div>`;
 }
 
 async function _downloadPhoto(msg){
@@ -600,7 +601,7 @@ function _updatePinnedBar(){
   if(!bar||!txt)return;
   if(pinned.length>0){
     bar.classList.add('show');
-    txt.textContent=(pinned[pinned.length-1].text||'Медиа').slice(0,50);
+    txt.textContent=(_visibleMessageText(pinned[pinned.length-1].text)||'Медиа').slice(0,50);
     const lbl=$('pinnedLbl');if(lbl)lbl.textContent='Закреплённое сообщение'+(pinned.length>1?' #'+pinned.length:'');
   }else{
     bar.classList.remove('show');

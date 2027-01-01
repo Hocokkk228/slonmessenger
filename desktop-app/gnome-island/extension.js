@@ -74,11 +74,16 @@ export default class SlonIsland extends Extension {
         this._play.add_style_class_name('slon-island-play');controls.add_child(this._play);
         controls.add_child(this._control('media-skip-forward-symbolic','Следующий','next'));box.add_child(controls);
         item.add_child(box);this._button.menu.addMenuItem(item);
-        this._button.menu.connect('open-state-changed',(_menu,open)=>{if(open){this._poll();this._tick();}});
+        this._frames=Clutter.Timeline.new_for_actor(this._lyricCanvas,1000);
+        this._frames.set_repeat_count(-1);
+        this._frames.connect('new-frame',()=>this._tick());
+        this._button.menu.connect('open-state-changed',(_menu,open)=>{
+            if(open)this._poll();
+            this._syncFrames(open);
+        });
         Main.panel.addToStatusArea('slon-island',this._button,1,'center');
         this._startBridge();
         this._poll();this._pollTimer=GLib.timeout_add(GLib.PRIORITY_DEFAULT,1200,()=>{this._poll();return GLib.SOURCE_CONTINUE;});
-        this._animTimer=GLib.timeout_add(GLib.PRIORITY_DEFAULT,16,()=>{if(this._button.menu.isOpen)this._tick();return GLib.SOURCE_CONTINUE;});
     }
     _startBridge(){
         this._bridge=new Soup.Server();
@@ -105,7 +110,7 @@ export default class SlonIsland extends Extension {
                 const art=String(d.cover||'');if(art&&(art!==this._artUri||!this._artReady)&&!this._artBusy)this._setArt(art,this._requestId);
                 if(typeof d.synced==='string'){this._lines=parseLrc(d.synced.slice(0,120000));if(!this._lines.length){this._prev.text='';this._next.text='';this._lyricBase.text=String(d.plain||'Текст ещё не загружен в Слоне').split('\n')[0];this._lyricFill.text=this._lyricBase.text;this._lyricFill.remove_clip();}}
                 if(typeof d.color==='string'&&/^(#[a-f0-9]{3,8}|hsla?\([\d.,%\s]+\)|rgba?\([\d.,%\s]+\))$/i.test(d.color))this._setAccent(d.color);
-                this._tick();
+                this._syncFrames();
                 this._commands=(this._commands||[]).filter(c=>c.id>Number(d.ack||0)&&c.until>seconds());
                 msg.set_status(200,null);msg.set_response('application/json',Soup.MemoryUse.COPY,JSON.stringify({commands:this._commands}));
             }catch(e){msg.set_status(400,null);}
@@ -148,10 +153,11 @@ export default class SlonIsland extends Extension {
             this._miniTitle.text=tr.title;this._title.text=tr.title;this._artist.text=tr.artist||'Неизвестный исполнитель';
             this._play.child.icon_name=tr.status==='Playing'?'media-playback-pause-symbolic':'media-playback-start-symbolic';
             if(changed){this._lyricsKey=key;this._requestId++;this._lines=[];this._currentIndex=-2;this._setArt(tr.art,this._requestId);this._lyricBase.text='Открой Слон для передачи текста';this._lyricFill.text=this._lyricBase.text;}
-            this._tick();
+            this._syncFrames();
         });
     }
     _setIdle(){
+        this._frames.stop();
         if(!this._track)return;this._lyricCanvas.hide();this._lyricBase.show();this._requestId++;this._track=null;this._lyricsKey='';this._lines=[];
         this._miniTitle.text='Музыка не играет';this._title.text='Музыка не играет';this._artist.text='Включи трек в Слоне';
         this._cover.gicon=null;this._cover.icon_name='audio-x-generic-symbolic';this._miniCover.gicon=null;this._miniCover.icon_name='audio-x-generic-symbolic';
@@ -178,28 +184,42 @@ export default class SlonIsland extends Extension {
         if(!/^https?:\/\//i.test(uri)){this._artBusy=false;return;}
         this._read(uri,bytes=>save(bytes?.get_data()));
     }
+    // Clutter выдаёт кадры на часах монитора, на котором находится панель.
+    // Данные могут приходить реже. Позицию между ними считаем по монотонным часам.
+    _syncFrames(open=this._button.menu.isOpen){
+        if(!this._alive||!this._frames)return;
+        const ready=!!this._track&&this._lines.length>0;
+        if(!open||!ready||this._track.status!=='Playing')this._frames.stop();
+        if(!ready){this._lyricCanvas.hide();this._lyricBase.show();return;}
+        if(!open)return;
+        this._lyricBase.hide();this._lyricCanvas.show();
+        this._tick();
+        if(this._track.status==='Playing'&&!this._frames.is_playing())this._frames.start();
+    }
     _tick(){
-        if(!this._track||!this._lines.length)return;
+        if(!this._alive||!this._track||!this._lines.length)return;
         const t=this._lastPosition+(this._track.status==='Playing'?Math.max(0,seconds()-this._positionAt)*(this._track.rate||1):0);
         const {index}=lineAt(this._lines,t+(this._track.offset||0),this._track.duration);
-        this._lyricBase.hide();this._lyricCanvas.show();
-        if(index!==this._currentIndex){this._currentIndex=index;
+        if(index!==this._currentIndex||this._line?.text!==this._lines[index]?.text||this._line?.time!==this._lines[index]?.time||this._nextTime!==this._lines[index+1]?.time){this._currentIndex=index;
+            this._line=this._lines[index];this._nextTime=this._lines[index+1]?.time;
             this._prev.text=index>0?this._lines[index-1].text:'';
             this._currentText=index<0?'':this._lines[index].text||'♪';
             this._next.text=this._lines[index+1]?.text||'';
+            if(this._line){
+                const gap=Math.max(.3,(this._lines[index+1]?.time??this._line.time+4)-this._line.time);
+                this._singTime=Math.max(.7,Math.min(gap*.92,this._line.text.replace(/\s/g,'').length/13+.35));
+            }
             for(const actor of [this._prev,this._lyricCanvas,this._next]){actor.remove_all_transitions();actor.opacity=80;actor.translation_y=13;actor.ease({opacity:255,translation_y:0,duration:320,mode:Clutter.AnimationMode.EASE_OUT_CUBIC});}
         }
         // Тот же расчёт продолжительности пропевания, что _fpSungDur в Слоне.
-        if(index>=0){const l=this._lines[index],gap=Math.max(.3,(this._lines[index+1]?.time??l.time+4)-l.time);
-            const dur=Math.max(.7,Math.min(gap*.92,l.text.replace(/\s/g,'').length/13+.35));
-            this._progress=Math.max(0,Math.min(1,(t+(this._track.offset||0)-l.time)/dur));
-        }else this._progress=0;
+        this._progress=this._line?Math.max(0,Math.min(1,(t+(this._track.offset||0)-this._line.time)/this._singTime)):0;
         this._lyricCanvas.queue_repaint();
     }
 
     disable(){
         this._bridge?.disconnect();this._bridge=null;this._alive=false;this._requestId++;this._cancel?.cancel();this._session?.abort();
-        if(this._pollTimer)GLib.source_remove(this._pollTimer);if(this._animTimer)GLib.source_remove(this._animTimer);
+        if(this._pollTimer)GLib.source_remove(this._pollTimer);
+        this._frames?.stop();this._frames=null;
         if(this._coverPath){try{GLib.unlink(this._coverPath);}catch(e){}}
         this._button?.destroy();this._button=null;this._track=null;this._lines=[];
     }
