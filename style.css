@@ -23,7 +23,8 @@
 
 .ico{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
 .ico svg{width:1em;height:1em;fill:currentColor;display:block;}
-button svg{fill:currentColor;}
+/* У контурных иконок сохраняем заданный в SVG fill=none. */
+button svg:where(:not([fill])){fill:currentColor;}
 .inp-icon-btn svg{fill:var(--accent);}
 .tb-icon-btn svg{fill:var(--text1);}
 .tb-icon-btn:hover svg{fill:var(--accent);}
@@ -4200,7 +4201,7 @@ body #slIsl[data-lens-src="coat"]:not([data-mac-slot])::before{opacity:.07;}
     font-size:11px;line-height:1.1;font-weight:500;
   }
   .side-dock button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;}
-  .side-dock button svg{width:21px;height:21px;transition:transform .28s cubic-bezier(.2,1.25,.3,1);}
+  .side-dock button svg{width:21px;height:21px;flex-shrink:0;transition:transform .28s cubic-bezier(.2,1.25,.3,1);}
   .side-dock button.on .sdk-solid{fill:currentColor;}
   .side-dock button.on{color:var(--g-active);font-weight:650;}
   .side-dock button:hover svg{transform:scale(1.09);}
@@ -4208,6 +4209,10 @@ body #slIsl[data-lens-src="coat"]:not([data-mac-slot])::before{opacity:.07;}
   body #sidebar :is(#sbList,#contactsPanelBody,#spScroll){
     padding-bottom:90px;scroll-padding-bottom:90px;
     mask-image:linear-gradient(black calc(100% - 91px),#0007 calc(100% - 68px),#0005);
+  }
+  /* Крупные подписи в настройках и контактах не просвечивают сквозь кнопки. */
+  body #sidebar :is(#contactsPanelBody,#spScroll){
+    mask-image:linear-gradient(black calc(100% - 98px),#0001 calc(100% - 72px),transparent calc(100% - 12px));
   }
 }
 body :is(.side-dock,.sdock,.mx-nav) button{transition:color .18s,transform .22s;}
@@ -5010,6 +5015,8 @@ body:is([data-theme=light],[data-theme=arctic],[data-theme=liketg]) .winter-air:
   box-shadow:6px -3px #dcefff,-6px 6px #fff,10px 6px #d2eaff,-12px 0 #effaff;animation:snowPuff .5s ease-out both;}
 @keyframes snowPuff{0%{transform:translateY(0) scale(.3)}35%{transform:translateY(-10px) scale(.85)}100%{opacity:0;transform:translateY(15px) rotate(45deg) scale(1.35)}}
 @media(min-width:641px){
+  /* Снегопад заканчивается над нижними кнопками. Сугробы рисуются отдельно. */
+  .winter-air{bottom:86px;}
   .winter .snow-input,.winter .snow-side{display:block;}
   .winter .snow-side{top:3px;left:calc(var(--pane-gap) + 16px);width:calc(var(--sb-width) - 32px);right:auto;z-index:50;}
   .sidebar.mx-fullscreen-active~.snow-side,.inp-wrap:is(.replying,.recording) .snow-input{display:none;}

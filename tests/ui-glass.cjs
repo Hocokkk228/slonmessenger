@@ -18,15 +18,23 @@ module.exports=async function checkGlass(page,{shot,mobile}){
         parseFloat(pseudo.left)+new DOMMatrix(pseudo.transform).m41+parseFloat(pseudo.width)/2);
       return Array.from(bar.querySelectorAll(':scope > button'),button=>{
         const cell=button.getBoundingClientRect();
-        const icon=button.querySelector('svg,img').getBoundingClientRect();
+        const artwork=button.querySelector('svg,img');
+        const icon=artwork.getBoundingClientRect();
+        // Заполненные ноты и активное облачко оставляем, а контуры и отверстия — прозрачными.
+        const outlines=[...artwork.querySelectorAll('path,circle,rect')].filter(shape=>
+          !shape.matches('.sdk-solid')||!button.matches('.on'));
+        const clear=!artwork.matches('svg[fill="none"]')||(
+          getComputedStyle(artwork).fill==='none'&&outlines.every(shape=>
+            getComputedStyle(shape).fill==='none'&&getComputedStyle(shape).stroke!=='none'));
         const label=button.querySelector(mobile?'.sdk-lbl':'span').getBoundingClientRect();
-        return {name:button.textContent.trim(),size:icon.height,dx:Math.abs(center(icon)-center(label)),
+        return {name:button.textContent.trim(),clear,size:icon.height,dx:Math.abs(center(icon)-center(label)),
           x:Math.abs(center(icon)-center(cell)),y:Math.abs((icon.top+label.bottom-cell.top-cell.bottom)/2),
           gap:label.top-icon.bottom,lens:button.classList.contains('on')?Math.abs(center(cell)-selectedX):0};
       });
     },{mobile,music});
     assert.equal(cells.length,music?3:4);
     for(const c of cells){
+      assert(c.clear,'dock outline filled: '+c.name);
       assert(c.size>0 && c.dx<1 && c.x<1 && c.y<2 && c.gap>=0 && c.lens<1.5,
         'dock alignment '+JSON.stringify(c));
     }
