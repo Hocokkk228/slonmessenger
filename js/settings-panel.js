@@ -8,7 +8,6 @@
 // Иконки настроек (белые глифы на цветных скруглённых квадратах)
 const _SP_ICONS={
   paletteLook:'M12 2a10 10 0 0 0 0 20h1a2.5 2.5 0 0 0 1.8-4.2q-1.6-1.8 1.4-1.8H18a4 4 0 0 0 4-4C22 6 17 2 12 2ZM6 13a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3-5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm6 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm3 5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z',
-  paperLook:'M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2Zm3 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-3 11h14l-4.5-7-4 5-2-2Z',
   android:'M17.6 9.48l1.84-3.18a.38.38 0 0 0-.66-.38l-1.87 3.23a11.4 11.4 0 0 0-9.82 0L5.22 5.92a.38.38 0 1 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z',
   bell:'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
   data:'M12 3C7.58 3 4 4.79 4 7s3.58 4 8 4 8-1.79 8-4-3.58-4-8-4zM4 9v3c0 2.21 3.58 4 8 4s8-1.79 8-4V9c0 2.21-3.58 4-8 4s-8-1.79-8-4zm0 5v3c0 2.21 3.58 4 8 4s8-1.79 8-4v-3c0 2.21-3.58 4-8 4s-8-1.79-8-4z',
@@ -229,7 +228,6 @@ function _spRender(quiet){
   const displayName=_myFullName().trim()||('@'+myUsername);
   $('spAv').innerHTML=`<span class="av-clip">${myAvatar?`<img src="${myAvatar}" alt="">`:_avHtml(myUsername,_myFullName().trim()||myUsername)}<div class="sp-av-cam">${_spSvg('camera')}</div></span>`;
   if(typeof _avFrameApply==='function')_avFrameApply($('spAv'),myAvFrame||'');
-  if(typeof _wallpaperApply==='function')_wallpaperApply($('spHeroWp'),myProfileWallpaper||'');
   _fxApply($('spHero'),myAvFrame);_profThemeApply($('spBase'),myProfileTheme);
   $('spName').innerHTML=esc(displayName)
     +(hasElephantBadge?_badge('slon'):'')
@@ -259,7 +257,7 @@ function _spRender(quiet){
   // Аккаунт и общие
   h+=card(
     _spRow({ico:'account',color:'blue',title:'Аккаунт',sub:'Имя, юзернейм, о себе, день рождения',onclick:'_spEditProfile()'})
-   +_spRow({ico:'gear',color:'orange',title:'Общие настройки',sub:'Тема, обои, кастомизация профиля',onclick:'_spGeneral()'})
+   +_spRow({ico:'gear',color:'orange',title:'Общие настройки',sub:'Тема, стекло и оформление профиля',onclick:'_spGeneral()'})
   );
 
   // Основные настройки
@@ -901,12 +899,10 @@ function _spDataStorage(){
 
 function _spGeneral(){
   const theme=_themeCurrentLabel();
-  const wall=CHAT_WALLPAPERS[_lookChatId(myChatWallpaper)].label;
   _spPush('Общие настройки',
     _spSec('Внешний вид')+_spCard(
-      _spRow({ico:'brush',color:'purple',title:'Оформление профиля',sub:'Наборы, рамки, эффекты и музыка',onclick:'_spCustomize()'})
-      +_spRow({ico:'paletteLook',color:'pink',title:'Тема приложения',val:'<span id="spCurrentTheme">'+esc(theme)+'</span>',onclick:'_spAppearanceThemes()'})
-      +_spRow({ico:'paperLook',color:'blue',title:'Обои чатов',val:'<span id="spCurrentPaper">'+esc(wall)+'</span>',onclick:"_spCustomize('chat')"}))
+      _spRow({ico:'brush',color:'purple',title:'Оформление профиля',sub:'Рамки, эффекты, цвета и музыка',onclick:'_spCustomize()'})
+      +_spRow({ico:'paletteLook',color:'pink',title:'Тема приложения',val:'<span id="spCurrentTheme">'+esc(theme)+'</span>',onclick:'_spAppearanceThemes()'}))
     +(typeof _glassPicks==='function'?_spSec('Стекло')+_spCard(_glassPicks(),'sp-pad'):'')
     +(window._winterOptions?_spSec('Новогодний снег')+_spCard(_winterOptions()):''));
 }
@@ -922,9 +918,7 @@ let _spDraft=null;
 function _spCustomize(tab){_spCloseMenu();return _lookOpen(tab);}
 function _spSaveCustom(){
   if(!_spDraft)return;
-  myChatWallpaper=_spDraft.chat||'none';_applyChatWallpaper();
-  if($('spCurrentPaper'))$('spCurrentPaper').textContent=CHAT_WALLPAPERS[_lookChatId(myChatWallpaper)].label;
-  myProfileBg=_spDraft.bg;myProfileBgColor=_spDraft.color;myProfilePattern=_spDraft.pattern;myAvFrame=_spDraft.avFrame||'';myProfileWallpaper=_spDraft.profileWallpaper||'';myProfileTheme=_spDraft.profileTheme||'';
+  myProfileBg=_spDraft.bg;myProfileBgColor=_spDraft.color;myProfilePattern=_spDraft.pattern;myAvFrame=_spDraft.avFrame||'';myProfileWallpaper='';myProfileTheme=_spDraft.profileTheme||'';
   saveAll();updateProfileDisplay();
   if(_fbMode)_publishMyProfile();
   if(_fbMode&&typeof _broadcastHello==='function')_broadcastHello();
@@ -1017,7 +1011,7 @@ function _ppRender(pid){
   const hasPrem=!!peerPremium[pid];
   const isBanned=bannedUsers[pid]&&bannedUsers[pid].until>Date.now();
   const bgColor=peerProfileBgColors[pid]||'',pattern=peerProfilePatterns[pid]||'';
-  const custom=!!(bgColor||pattern||_lookId(peerProfileWallpapers[pid]));
+  const custom=!!(bgColor||pattern);
   _spPeerOpenId=pid;
 
   // Шапка: цветная, если собеседник настроил фон; иначе как в Telegram — простая
@@ -1026,7 +1020,6 @@ function _ppRender(pid){
   $('peerProfBg').style.background=custom?_getProfileBgStyle(peerProfileBgs[pid]||'bg0',bgColor,pattern):'';
   $('peerProfAv').innerHTML=`<span class="av-clip">${av?`<img src="${av}" alt="">`:_avHtml(pid,name)}</span>`;
   if(typeof _avFrameApply==='function')_avFrameApply($('peerProfAv'),peerAvFrames[pid]||'');
-  if(typeof _wallpaperApply==='function')_wallpaperApply($('peerProfWp'),peerProfileWallpapers[pid]||'');
   _fxApply(hero,peerAvFrames[pid]);
   // Окно профиля — в теме, которую выбрал сам собеседник
   if(typeof _profThemeApply==='function')_profThemeApply($('peerProfOverlay'),peerProfileThemes[pid]||'');

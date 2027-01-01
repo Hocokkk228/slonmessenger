@@ -82,7 +82,6 @@ function openChat(id){
     _gcRenderBar(); // плашка «Идёт групповой звонок» (group-calls.js)
     _syncInpState();
     updateReconBanner();
-    _applyChatWallpaper();
     if(id!=='ai'&&id!=='saved'&&!id.startsWith('g_')&&!conns[id]?.open&&peer?.open)silentConnect(id);
   }catch(e){
     console.error('[openChat] ошибка при открытии чата:',e);
@@ -359,7 +358,7 @@ function addSbItem(pid){
       </div>
     </div>`;
   $('sbList').appendChild(d);
-  _npPaint(pid);
+  _paintRowFrame($('si-'+pid),peerAvFrames[pid]);
 }
 
 function addSbGroup(gid){
@@ -389,7 +388,7 @@ function setSbStatus(pid,ok){
 }
 
 function updateSbName(pid){
-  _npPaint(pid);
+  _paintRowFrame($('si-'+pid),peerAvFrames[pid]);
   const badge=peerElephantBadges[pid]?_badge('slon'):'';
   const name=(peerNames[pid]||('@'+pid));
   const el=$('sbn-'+pid);if(el)el.innerHTML=esc(name.slice(0,20))+badge;

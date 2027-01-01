@@ -42,6 +42,15 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
     func webView(_ webView:WKWebView,stop task:WKURLSchemeTask) {}
 
     static func run(_ app:SLONApp) {
+        // Если рабочий стол занят развёрнутым окном, WebKit останавливает
+        // requestAnimationFrame и CSS-переходы полностью перекрытого стенда.
+        // Для фонового прогона оставляем видимым только самый край окна.
+        let edge=ProcessInfo.processInfo.environment["SLON_TEST_EDGE"]=="1"
+        if edge,let screen=app.window.screen {
+            app.window.ignoresMouseEvents=true
+            app.window.setFrameOrigin(NSPoint(x:screen.frame.maxX-2,y:screen.visibleFrame.minY))
+            app.window.orderFrontRegardless()
+        }
         Task { @MainActor in
             var failed = 0
             @MainActor func check(_ condition:Bool,_ name:String) {
@@ -69,9 +78,32 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 }
                 let aligned=web.count==8 && zip(native,web).allSatisfy{abs($0-$1)<=0.55}
                 if !aligned || background.isHidden { print("bars",label,native,web,background.isHidden) }
-                check(aligned && !background.isHidden && !background.composer.isHidden &&
+                check(aligned && background.chatVisible && !background.composer.isHidden &&
                       background.header.style == dock.lens.style && background.composer.style == dock.lens.style,
                       "обе панели по границам WebKit — \(label)")
+            }
+            @MainActor func checkSide(_ label:String) async {
+                let layout=await js("""
+                    [$('sidebar'),$('sbSearchInp')].flatMap(el=>{
+                      const r=el.getBoundingClientRect();
+                      return [r.left,r.top,r.width,r.height];
+                    }).join(',')
+                    """)
+                let web=layout.split(separator:",").compactMap { Double($0) }
+                let side=background.sidebar
+                let native=[side.panel,side.search].flatMap { view in
+                    let box=view.convert(view.bounds,to:background)
+                    return [box.minX,background.bounds.height-box.maxY,box.width,box.height]
+                }
+                let aligned=web.count==8 && zip(native,web).allSatisfy{abs($0-$1)<=0.55}
+                if !aligned || !background.sidebarVisible || side.search.isHidden {
+                    print("side",label,native,web,background.sidebarVisible,side.search.isHidden)
+                }
+                check(aligned && background.sidebarVisible && !side.search.isHidden &&
+                      side.panel.style == dock.lens.style && side.search.style == dock.lens.style &&
+                      side.search.cornerRadius == side.search.bounds.height/2 &&
+                      side.panel.superview?.layer?.mask != nil,
+                      "панель и поиск по границам WebKit — \(label)")
             }
             @MainActor func checkDock(_ label:String) {
                 dock.layoutSubtreeIfNeeded()
@@ -111,7 +143,7 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 app.window.sendEvent(event(.leftMouseUp,portion))
             }
             await wait(2350)
-            if let screen=app.window.screen { app.window.setFrameOrigin(screen.visibleFrame.origin) }
+            if !edge,let screen=app.window.screen { app.window.setFrameOrigin(screen.visibleFrame.origin) }
             print(await js("[document.readyState,document.querySelectorAll('script').length,typeof _tabGo,typeof window.__slonMacSelect,typeof myUsername,window.fixtureErrors].join('|')"))
             check(await js("typeof firebase==='undefined' && !!window.__slonMacSelect && myUsername==='demo'") == "1","стенд без Firebase")
             await js("showAuthLogin(); $('usernameOverlay').classList.add('show'); void 0")
@@ -134,19 +166,34 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 _mmUserLoaded=myUsername; _mm.loaded=true; _mmCloudAt=Date.now();
                 _apiToken=()=>'';
                 _mmFamLoad=async()=>{};
+                peerAvFrames.peer1='|||souls';updateSbName('peer1');
+                $('chatHdr').hidden=true;$('chatHdr').style.display='none';void 0
+                """)
+            // Ждём завершения анимации входа, меняющей масштаб .main и .sidebar.
+            await wait(1180)
+            await checkSide("без выбранного диалога")
+            check(!background.chatVisible && background.sidebarVisible,"список не зависит от открытого чата")
+            await js("""
+                $('chatHdr').hidden=false;$('chatHdr').style.display='';
                 openChat('peer0'); void 0
                 """)
             await wait(650)
             shot("chat")
             checkDock("чаты")
             await checkBars("чат")
+            await checkSide("чат")
             check(!dock.isHidden && dock.mode == .main && overlay.buttons.count==2,"чат и док")
+            check(await js("""
+                !document.querySelector('.look-plate,.look-wall,.look-chat,.np-host,#msgs[data-chat-look]') &&
+                !performance.getEntriesByType('resource').some(r=>r.name.includes('/img/styles/souls.webp'))
+                """)=="1","старые обои и фон строки не отображаются и не загружаются")
             let single = await js("""
                 document.body.hasAttribute('data-mac-chat') &&
                 document.querySelectorAll('#chatPane [data-mac-slot]').length===3 &&
+                document.querySelector('#sidebar[data-mac-slot=sidebar] .sb-search-wrap[data-mac-slot=search]') &&
                 [...document.querySelectorAll('[data-mac-slot]')].every(el=>{
                   const s=getComputedStyle(el);
-                  const opacity=el.matches('#chatHdr,.inp-row')?'1':'0';
+                  const opacity=el.matches('#chatHdr,.inp-row,#sidebar,.sb-search-wrap')?'1':'0';
                   return s.opacity===opacity && s.backgroundImage==='none' && s.backdropFilter==='none' &&
                     getComputedStyle(el,'::before').content==='none' &&
                     getComputedStyle(el,'::after').content==='none';
@@ -166,16 +213,41 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 })
                 """)
             check(controls=="1","аватар, имя, звонок, меню, ввод и голосовые получают клики")
-            await js("_lookPaintChat($('msgs'),'souls');void 0")
-            await wait(580)
-            shot("wallpaper")
-            let singlePaper=await js("""
-                !document.querySelector('#chatHdr[data-lens-src],.inp-row[data-lens-src]') &&
-                getComputedStyle($('msgs')).backgroundImage==='none'
+            let searchFrame=background.sidebar.search.frame
+            let center=NSPoint(x:searchFrame.midX,y:searchFrame.midY)
+            check(overlay.hitTest(center)==nil && background.hitTest(center)==nil,
+                  "поиск получает клики сквозь подложку")
+            app.invoke("find")
+            await wait(350)
+            let selection=await js("""
+                (()=>{
+                  const el=$('sbSearchInp'),r=el.getBoundingClientRect();
+                  el.value='Маша';el.dispatchEvent(new Event('input',{bubbles:true}));el.setSelectionRange(1,3);
+                  const list=$('sbList').querySelectorAll('.sb-item:not(.sb-hidden)');
+                  return document.activeElement===el && el.selectionEnd===3 && list.length===1 &&
+                    list[0].id==='si-peer0' && document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===el;
+                })()
                 """)
-            check(singlePaper=="1" && background.paperID=="souls","обои преломляет только AppKit")
+            await wait(200)
+            shot("search")
+            check(selection=="1" && overlay.current?.sidebar?.focus==true && background.sidebar.search.frame==searchFrame,
+                  "⌘F, русский запрос, выделение и локальная фильтрация без сдвига поля")
+            await js("$('sbSearchInp').value='';filterSb('');$('sbSearchInp').blur();$('sbUpd').classList.add('on');void 0")
+            await wait(610)
+            await checkSide("с индикатором обновления")
+            check(background.sidebar.search.frame.maxY<searchFrame.maxY && overlay.current?.sidebar?.focus==false,
+                  "при показе статуса поиск смещается вниз")
+            await js("$('sbUpd').classList.remove('on');void 0")
+            await wait(530)
+            await checkSide("без индикатора")
+            await js("_arcOpen();void 0")
+            await wait(520)
+            check(background.sidebar.search.isHidden && background.sidebarVisible,
+                  "под архивом нет второй строки поиска")
+            await js("_arcClose();void 0")
+            await wait(590)
+            await checkSide("после архива")
             await js("""
-                _lookPaintChat($('msgs'),'prism');
                 startReply({id:'test',sender:'inc',name:'Маша',text:'Скинь потом фотографии с прогулки'});
                 $('msgInp').value='Конечно, уже выбираю.\\nСейчас пришлю!';resizeInp($('msgInp'));
                 $('msgInp').focus();$('msgInp').setSelectionRange(0,7);void 0
@@ -212,15 +284,13 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 $('inpWrap').style.display='none';void 0
                 """)
             await wait(220)
-            check(!background.isHidden && background.composer.isHidden,"в канале без ввода видна только шапка")
+            check(background.chatVisible && background.composer.isHidden,"в канале без ввода видна только шапка")
             await js("$('inpWrap').style.display='';$('inpWrap').classList.add('recording','rc-locked');void 0")
             await wait(360)
             await checkBars("голосовое без доступа к микрофону")
             check(await js("getComputedStyle($('rcBar')).visibility==='visible'")=="1","элементы записи в поле ввода")
             await js("$('inpWrap').classList.remove('recording','rc-locked');void 0")
-            await js("_lookPaintChat($('msgs'),'none');void 0")
             await wait(280)
-            check(await js("document.querySelectorAll('[data-lens-src=photo]').length")=="0","очистка фона без следов")
             for width in [1034,970,914,760,1186] {
                 app.window.setContentSize(NSSize(width:width,height:672))
                 await wait(180)
@@ -235,10 +305,11 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 check(aligned && !overlay.isHidden && !dock.isHidden, "границы дока при ширине \(width)")
                 checkDock("\(width) пт")
                 await checkBars("\(width) пт")
+                await checkSide("\(width) пт")
             }
             // При полном перекрытии окна WebKit приостанавливает анимации.
             // Оставляем край тестового окна видимым, не забирая фокус.
-            if !app.window.occlusionState.contains(.visible), let screen=app.window.screen {
+            if !edge,!app.window.occlusionState.contains(.visible), let screen=app.window.screen {
                 app.window.setFrameOrigin(screen.visibleFrame.origin)
                 await wait(260)
             }
@@ -248,6 +319,11 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 await wait(600)
                 check(overlay.current?.dock?.selected==key,"выбрана вкладка \(key)")
                 checkDock(key)
+                if key=="chats" { await checkSide("возврат на список") }
+                else {
+                    check(background.sidebar.search.isHidden && background.sidebarVisible,
+                          "под панелью \(key) нет лишней линзы")
+                }
             }
             app.window.sendEvent(event(.leftMouseDown,0.12))
             app.window.sendEvent(event(.leftMouseDragged,0.62))
@@ -296,6 +372,7 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             shot("small")
             checkDock("узкое окно")
             await checkBars("узкое окно")
+            await checkSide("узкое окно")
             await js("""
                 $('chName').textContent='Длинное имя собеседника для проверки расположения кнопок';
                 $('chStatus').innerHTML=_npStatusHtml({t:'Очень длинное название песни',a:'Исполнитель'});
@@ -322,11 +399,13 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             shot("light")
             checkDock("светлая тема")
             await checkBars("светлая тема")
+            await checkSide("светлая тема")
             check(overlay.current?.light == true && !dock.isHidden,"светлая тема")
             await js("document.body.dataset.theme='liketg';void 0")
             await wait(350)
             shot("pattern")
             await checkBars("светлая тема с узором")
+            await checkSide("светлая тема с узором")
             await js("""
                 document.body.dataset.theme='dark';document.body.dataset.skin='raven';
                 _lookStyles(document.body,LOOK_MAP.get('raven'));_glassTintChange(0,false);void 0
@@ -334,12 +413,15 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             await wait(360)
             shot("skin")
             await checkBars("пользовательская тема")
-            check(overlay.current?.chat?.density == 0 && (overlay.current?.chat?.base ?? 0)>0,"палитра и прозрачность темы")
+            await checkSide("пользовательская тема")
+            check(overlay.current?.palette?.density == 0 && (overlay.current?.palette?.base ?? 0)>0,"палитра и прозрачность темы")
             background.available=false
             await js("window.__slonMacRefresh();void 0")
             await wait(240)
             let restored=await js("""
                 !document.body.hasAttribute('data-mac-chat') && !document.querySelector('#chatPane [data-mac-slot]') &&
+                !document.body.hasAttribute('data-mac-side') && !document.querySelector('[data-mac-slot=search],[data-mac-slot=sidebar]') &&
+                getComputedStyle($('sidebar')).backgroundImage!=='none' &&
                 getComputedStyle($('chatHdr')).backgroundImage!=='none' && $('sideDock').hasAttribute('data-mac-nav')
                 """)
             check(restored=="1" && background.isHidden,"резервный режим WebKit сохраняет док и возвращает обе панели")
@@ -347,11 +429,13 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             await js("window.__slonMacRefresh();void 0")
             await wait(190)
             await checkBars("возврат нативного стекла")
+            await checkSide("возврат нативного стекла")
             await js("_glassSet('off');void 0")
             await wait(430)
             check(overlay.buttons.isEmpty,"отключение эффекта")
             let webChat=await js("!document.body.hasAttribute('data-mac-chat') && !document.querySelector('#chatPane [data-mac-slot]')")
-            check(background.isHidden && webChat=="1","при отключении стекла поле и шапка вернулись в WebKit")
+            let webSide=await js("!document.body.hasAttribute('data-mac-side') && !document.querySelector('[data-mac-slot=search],[data-mac-slot=sidebar]')")
+            check(background.isHidden && webChat=="1" && webSide=="1","при отключении стекла поле и шапка вернулись в WebKit")
             let errors=await js("window.fixtureErrors.join('|')")
             if !errors.isEmpty {print("ошибки",errors.prefix(400))}
             check(errors=="","нет ошибок страницы")

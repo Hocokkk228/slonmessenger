@@ -21,30 +21,37 @@ module.exports=async function testLooks(page,{shot,width}){
     _broadcastHello=()=>window.lookTest.writes++;
     const p=_pxMe();
     p.playlist=[{id:'unchanged',src:'file',title:'Тестовая запись'}];p.track=p.playlist[0];
-    openMyProfilePanel();_spCustomize();
+    // Раньше эти настройки автоматически возвращали иллюстрации на весь экран.
+    myProfileWallpaper='souls';
+    localStorage.setItem('sl_u_demo_chatWall',JSON.stringify('souls'));
+    openChat('peer0');openMyProfilePanel();_spCustomize();
     return {
-      packs:LOOKS.length,frames:AV_FRAMES.length-1,fx:PROFILE_FX.length-1,wp:PROFILE_WALLPAPERS.length-1,
-      plates:NAME_PLATES.length-1,chat:Object.keys(CHAT_WALLPAPERS).length-1,names:NAME_STYLES.length-1,
+      frames:AV_FRAMES.length-1,fx:PROFILE_FX.length-1,
+      tabs:LOOK_TABS.map(t=>t[0]),names:NAME_STYLES.length-1,
+      retired:document.querySelectorAll('.look-plate,.look-wall,.look-chat,#lkTry,.lk-image,[data-lens-src=photo],#spCurrentPaper').length,
       patterns:new Set(PREMIUM_BG_PATTERNS.map(p=>p.id)).size,fit:AV_FRAMES.slice(1).every(p=>!!LOOK_FIT[p.id]),
       old:_avFrameParse('shark|#000|hw_leaves|hw_mist'),noFrame:_avFrameParse('|||frost'),
       legacy:_lookPatternId('pat_elephant'),unknown:_avFrameParse('missing|||missing'),
-      builtIn:new URL(_lookImage('souls'),document.baseURI).pathname,preview:_lk.demo,
+      builtIn:new URL(_lookFrame('souls'),document.baseURI).pathname,
+      preview:[_lk.tab,!!$('lkAvatar').querySelector('.avf'),!!$('spCustPrev').querySelector('.look-fx'),_lkHasChanged()],
       common:!_pxDraft.playlist
     };
   });
-  assert.equal(stat.packs,29);
+  assert.deepEqual(stat.tabs,['frame','fx','name','theme','pattern','color','profile']);
+  assert.equal(stat.retired,0);
   assert.equal(stat.frames,32);
-  for(const k of ['fx','wp','plates','chat'])assert.equal(stat[k],29,k);
+  assert.equal(stat.fx,29);
   assert.equal(stat.names,58);
   assert.equal(stat.patterns,87);
-  assert.ok(stat.fit&&stat.common&&stat.preview);
-  assert.deepEqual(stat.old,{id:'jaws',color:'',fx:'fox',np:'raven'});
-  assert.equal(stat.noFrame.np,'ice');
+  assert.ok(stat.fit&&stat.common);
+  assert.deepEqual(stat.preview,['frame',false,false,false]);
+  assert.deepEqual(stat.old,{id:'jaws',color:'',fx:'fox'});
+  assert.deepEqual(stat.noFrame,{id:'',color:'',fx:''});
   assert.equal(stat.legacy,'weave_grove_orbit');
-  assert.equal(stat.unknown.id+stat.unknown.fx+stat.unknown.np,'');
-  assert.equal(stat.builtIn,(process.env.APK&&!process.env.LOCAL_ART?'/site/':'/')+'img/styles/souls.webp');
+  assert.equal(stat.unknown.id+stat.unknown.fx,'');
+  assert.equal(stat.builtIn,(process.env.APK&&!process.env.LOCAL_ART?'/site/':'/')+'img/styles/souls-frame.webp');
   await page.waitForTimeout(500);
-  await shot(page,'sets');
+  await shot(page,'frames');
   const layout=async()=>{await page.waitForFunction(()=>!_lk.page._slide||_lk.page._slide.playState==='finished');return read(()=>{
     const box=id=>$(id).getBoundingClientRect();
     const save=box('custSave'),stage=box('lkStage'),dock=$('sDock')?box('sDock'):{height:0};
@@ -57,33 +64,33 @@ module.exports=async function testLooks(page,{shot,width}){
   });};
   assert.deepEqual(await layout(),Array(10).fill(true));
   await tap('#lkExpand');
-  assert.ok(await read(()=>$('lkTabs').scrollWidth<=$('lkTabs').clientWidth+1&&$('lkTabs').offsetHeight>85));
+  assert.ok(await read(()=>$('lkTabs').scrollWidth<=$('lkTabs').clientWidth+1&&$('lkTabs').offsetHeight>68));
   await tap('#lkExpand');
-  await tap('#lkTry');
-  assert.deepEqual(await read(()=>[_spDraft.avFrame,myAvFrame,_lkLocked()]),['souls||souls|souls','',false]);
+  await tab('fx');
+  await pick('souls');
+  assert.deepEqual(await read(()=>[_spDraft.avFrame,myAvFrame,_lkLocked()]),['||souls','',false]);
   await page.waitForFunction(()=>$('spCustPrev').querySelector('.look-fx.look-live'));
   const motion=await read(()=>$('spCustPrev').getAnimations({subtree:true}).map(a=>a.animationName));
   assert.ok(motion.includes('soulPress')&&motion.includes('soulCry'));
-  await tap('[data-view="plate"]');
-  assert.equal(await read(()=>$('cosNpPrev').dataset.np),'souls');
-  await tap('[data-view="chat"]');
-  assert.equal(await read(()=>$('lkChatDemo').dataset.chatLook),'souls');
+  await pick('boom');
+  await tab('frame');
+  assert.equal(await read(()=>_spDraft.avFrame),'||boom');
   await pick('boom');
   await page.waitForFunction(()=>$('lkAvatar').querySelector('.avf-boom.look-live'));
   const boom=await read(()=>$('spCustPrev').getAnimations({subtree:true}).map(a=>a.animationName));
   assert.ok(boom.includes('boomRing')&&boom.includes('boomStream')&&boom.includes('boomCoin'));
-  assert.deepEqual(await read(()=>[_spDraft.avFrame,_lkLocked()]),['boom||boom|boom',false]);
-  await tap('[data-view="plate"]');
-  assert.equal(await page.locator('#cosNpPrev .avf-boom .look-print').count(),1);
-  await tap('[data-view="chat"]');
-  assert.equal(await read(()=>$('lkChatDemo').dataset.chatLook),'boom');
+  assert.deepEqual(await read(()=>[_spDraft.avFrame,_lkLocked()]),['boom||boom',false]);
+  await tap('[data-view="row"]');
+  assert.equal(await page.locator('#lkRow .avf-boom .look-print').count(),1);
+  assert.equal(await page.locator('#lkRow .look-plate,#lkRow .look-fx').count(),0);
+  await shot(page,'row');
+  await tap('[data-view="profile"]');
   await pick('doom');
   assert.equal(await read(()=>_lkLocked()),true);
   await tap('#custSave');
-  assert.deepEqual(await read(()=>[_lk.tab,myAvFrame,window.lookTest.files.length]),['set','',0]);
+  assert.deepEqual(await read(()=>[_lk.tab,myAvFrame,window.lookTest.files.length]),['frame','',0]);
   await tap('#lkUndo');
   assert.equal(await read(()=>_lkHasChanged()),false);
-  await tab('frame');
   await tap('[data-fav="tabby"]');
   await tap('[data-filter="fav"]');
   assert.equal(await page.locator('#lkGrid [data-pick]').count(),1);
@@ -149,11 +156,8 @@ module.exports=async function testLooks(page,{shot,width}){
     await page.setViewportSize(saved);
     await page.waitForTimeout(250);
   }
-  await tab('plate');await pick('raven');
   await tab('fx');await pick('souls');
-  await tab('wall');await pick('souls');
   await tab('theme');await pick('koi');
-  await tab('chat');await pick('bloom');
   await tab('name');await pick('g:#bbc3cc,#767985,#bbc3cc');
   await tab('profile');
   assert.equal(await page.locator('#pxMusic .px-pl-row').count(),1);
@@ -164,12 +168,12 @@ module.exports=async function testLooks(page,{shot,width}){
   await page.waitForTimeout(340);
   const result=await read(()=>({
     saved:myAvFrame,shown:$('spAv').dataset.avframe,marker:$('profAvEl').querySelector('.avf')?.className,
-    bg:myProfileWallpaper,theme:myProfileTheme,chat:$('msgs').dataset.chatLook,
+    bg:myProfileWallpaper,theme:myProfileTheme,chat:$('msgs').classList.contains('look-chat'),
     hello:_myHelloFor('peer1').avFrame,px:_pxMe().name,files:_pxMe().playlist.map(x=>x.id),
     released:!_lk&&!_spDraft&&!_pxDraft,api:window.lookTest
   }));
-  assert.deepEqual(result,{saved:'jaws||souls|raven',shown:'jaws',marker:'avf avf-jaws',bg:'souls',
-    theme:'koi',chat:'bloom',hello:'jaws||souls|raven',px:'g:#bbc3cc,#767985,#bbc3cc',files:['unchanged','another-device'],
+  assert.deepEqual(result,{saved:'jaws||souls',shown:'jaws',marker:'avf avf-jaws',bg:'',
+    theme:'koi',chat:false,hello:'jaws||souls',px:'g:#bbc3cc,#767985,#bbc3cc',files:['unchanged','another-device'],
     released:true,api:{writes:0,music:0,files:[]}});
   await shot(page,'saved');
   await read(()=>{_spCustomize('pattern');});
@@ -177,7 +181,7 @@ module.exports=async function testLooks(page,{shot,width}){
   await tap('[data-layout="dust"]');
   await pick('weave_souls_dust');
   assert.equal(await read(()=>getComputedStyle($('lkBg')).backgroundImage.includes('data:image/svg+xml')),true);
-  assert.equal(await read(()=>_spDraft.profileWallpaper),'');
+  assert.equal(await read(()=>!!$('spCustPrev').querySelector('.look-wall')),false);
   await tab('color');await pick('koi');
   assert.equal(await read(()=>_spDraft.color),'#f8845c|#083347');
   await tab('profile');
@@ -196,9 +200,9 @@ module.exports=async function testLooks(page,{shot,width}){
     await shot(page,'failure');
   }
   assert.deepEqual(second,Array(10).fill(true));
-  assert.deepEqual(await read(()=>[myAvFrame,_pxMe().playlist.length,window.lookTest.files.length]),['jaws||souls|raven',2,0]);
+  assert.deepEqual(await read(()=>[myAvFrame,_pxMe().playlist.length,window.lookTest.files.length]),['jaws||souls',2,0]);
   assert.equal(await page.locator('#lkGrid [data-fav="tabby"]').getAttribute('aria-pressed'),'true');
-  await read(()=>{myPremium=true;_lkTab('set');_lkPick('leopard');});
+  await read(()=>{myPremium=true;_lkTab('frame');_lkPick('leopard');});
   assert.equal(await read(()=>_lkLocked()),false);
   await page.emulateMedia({reducedMotion:'reduce'});
   await read(()=>{_lkTab('frame');_lkPick('iron');});
@@ -211,7 +215,7 @@ module.exports=async function testLooks(page,{shot,width}){
   assert.ok(await read(()=>$('spCustPrev').getAnimations({subtree:true}).every(a=>!a.animationName?.startsWith('tabby'))));
   await page.emulateMedia({reducedMotion:'no-preference'});
   const audit=await read(async()=>{
-    const files=[...LOOKS.flatMap(p=>[_lookImage(p.id),_lookImage(p.id,true)]),
+    const files=[LOOK_DIR+'souls.webp',
       ...AV_FRAMES.slice(1).map(p=>_lookFrame(p.id)),...['tabby2','tabby3','tabby4'].map(_lookFrame)];
     const bad=[],out=[];
     for(let i=0;i<files.length;i+=6)await Promise.all(files.slice(i,i+6).map(async url=>{
@@ -230,7 +234,7 @@ module.exports=async function testLooks(page,{shot,width}){
     grid.scrollTo({top:grid.scrollHeight,behavior:'instant'});
     return {n:files.length,bad,out};
   });
-  assert.equal(audit.n,93);
+  assert.equal(audit.n,36);
   assert.deepEqual(audit.bad,[]);
   assert.deepEqual(audit.out,[]);
   await page.waitForTimeout(100);
@@ -246,13 +250,14 @@ module.exports=async function testLooks(page,{shot,width}){
     const picked=[body.dataset.skin,grid.querySelector('[aria-pressed=true]')?.dataset.palette,$('spCurrentTheme').textContent];
     choose('liketg');
     body.classList.remove('perf-noanim');
-    return [grid.querySelectorAll('[data-palette]').length,locked,...picked,body.dataset.theme,!body.dataset.skin];
+    return [grid.querySelectorAll('[data-palette]').length,grid.querySelectorAll('img').length,
+      !!$('spCurrentPaper'),locked,...picked,body.dataset.theme,!body.dataset.skin];
   });
-  assert.deepEqual(theme,[32,true,'boom','skin_boom','Доктор Бум','liketg',true]);
+  assert.deepEqual(theme,[32,0,false,true,'boom','skin_boom','Доктор Бум','liketg',true]);
   await read(()=>{closeMyProfilePanel();});
   await page.waitForTimeout(370);
   await read(()=>{
-    peerAvFrames.peer1='tabby||souls|raven';peerProfileWallpapers.peer1='souls';peerProfileThemes.peer1='koi';
+    peerAvFrames.peer1='tabby||souls|souls';peerProfileWallpapers.peer1='souls';peerProfileThemes.peer1='koi';
     updateSbName('peer1');updateSbName('peer1');
     _ppRender('peer1');$('peerProfBackdrop').classList.add('show');$('peerProfOverlay').classList.add('show');
   });
@@ -261,16 +266,16 @@ module.exports=async function testLooks(page,{shot,width}){
     const r=e=>e.getBoundingClientRect();
     const host=$('peerProfAv');
     return [document.querySelectorAll('#si-peer1>.look-plate').length,
-      $('si-peer1').dataset.np,host.dataset.avframe,
+      !!document.querySelector('#si-peer1.np-host,#peerProfHero .look-wall,#peerProfHero.pp-custom'),host.dataset.avframe,
       r(host.querySelector('.look-fit')).bottom<r($('peerProfName')).top,
       $('peerProfOverlay').dataset.lookTheme,$('peerProfHero').dataset.lookFx];
   });
-  assert.deepEqual(peer,[1,'raven','tabby',true,'koi','souls']);
+  assert.deepEqual(peer,[0,false,'tabby',true,'koi','souls']);
   const compact=await read(()=>{
     const host=$('si-peer1'),av=host.querySelector('.sb-av');
     const result=[av.dataset.avframe,av.querySelectorAll('.avf>.look-fit img').length,
       av.getAnimations({subtree:true}).length,getComputedStyle($('dot-peer1')).zIndex];
-    peerAvFrames.peer1='boom||souls|raven';_npPaint('peer1');
+    peerAvFrames.peer1='boom||souls|raven';updateSbName('peer1');
     result.push(av.dataset.avframe,host.querySelectorAll('.avf').length);
     return result;
   });
@@ -282,5 +287,5 @@ module.exports=async function testLooks(page,{shot,width}){
     return document.querySelectorAll('#si-peer1>.look-plate,#si-peer1 .avf,#peerProfHero .avf,#peerProfHero .look-wall,#peerProfHero .look-fx').length;
   });
   assert.equal(removed,0);
-  console.log('Оформление',width,'— 32 рамки, 93 изображения, анимация, Premium, черновик, палитры, сохранение, карточка собеседника и офлайн-пути в порядке');
+  console.log('Оформление',width,'— 32 рамки, 29 отдельных эффектов, без наборов и обоев, анимация, Premium, черновик, палитры, сохранение, карточка собеседника и офлайн-пути в порядке');
 };

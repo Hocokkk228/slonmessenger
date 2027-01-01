@@ -32,6 +32,8 @@ struct GlassScene: Decodable {
     let light, english, motion, glass: Bool
     let buttons: [Button]
     let dock: Dock?
+    let palette: Palette?
+    let sidebar: Sidebar?
     let chat: Chat?
 }
 

@@ -96,8 +96,7 @@ const THEMES=[
   {id:'barbie', lbl:'Барби', grad:'linear-gradient(135deg,#fff0f6,#ff2e93)', premium:true},
 ];
 
-// Каталоги заполняются после загрузки иллюстраций оформления.
-const CHAT_WALLPAPERS={none:{label:'Без обоев'}};
+// Векторные узоры загружаются вместе с редактором оформления.
 const PREMIUM_BG_PATTERNS=[];
 
 const _tpLockSvg='<svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>';
@@ -246,9 +245,8 @@ let peerPremium={};
 let myProfileBgColor='';
 let myProfilePattern='';
 let myAvFrame='';           // рамка/эффект аватара (id из AV_FRAMES)
-let myProfileWallpaper='';  // обои профиля — большой анимированный баннер за аватаркой (id из PROFILE_WALLPAPERS)
+let myProfileWallpaper='';  // поле синхронизации для старых клиентов, в интерфейсе не используется
 let myProfileTheme='';      // палитра окна профиля (LOOKS или прежняя тема) — другие видят профиль в ней
-let myChatWallpaper='none';
 let peerProfileBgColors={}; // pid->rgbColor
 let peerProfilePatterns={}; // pid->patternId
 let peerAvFrames={};        // pid->avFrame id
@@ -774,13 +772,6 @@ let peerElephantBadges={}; // pid->bool
 
 
 
-// Обои чата — обновляем фон #msgs
-
-
-// Обои выбираем в настройках
-
-
-
 // RGB пикер цвета профиля (premium)
 
 
@@ -944,7 +935,7 @@ const SLON_AI_SYSTEM_PROMPT=`Ты — СЛОН AI, встроенный помо
 
 КАНАЛЫ: создаются той же кнопкой → "Новый канал" → юзернейм, название, описание, аватарка. Владелец публикует посты прямо в чате канала. Каналы теперь доступны ВСЕМ пользователям, не только с Premium (лимит 3 канала без подписки, 10 с подпиской). Найти любой канал или человека можно через глобальный поиск по юзернейму.
 
-SLON PREMIUM: платная подписка даёт 19 эксклюзивных тем оформления, возможность красить свой профиль в любой RGB-цвет, ставить узор из эмодзи (слон/бегемот/жираф/орёл) на фон профиля и обои чата, больше каналов. Значок у пользователя означает что у него Premium.
+SLON PREMIUM: платная подписка даёт 19 эксклюзивных тем оформления, возможность красить свой профиль в любой RGB-цвет, выбирать дополнительные узоры для профиля, больше каналов. Значок у пользователя означает что у него Premium.
 
 СЛОНГАЛОЧКА: особый значок-бейдж, который выдают администраторы за что-то особенное.
 
@@ -1719,7 +1710,6 @@ function saveAll(){
       localStorage.setItem(p+'privacy',JSON.stringify(myPrivacy));
       localStorage.setItem(p+'notif',JSON.stringify(myNotif));
       localStorage.setItem(p+'passcode',JSON.stringify(myPasscode));
-      localStorage.setItem(p+'chatWall',JSON.stringify(myChatWallpaper));
       localStorage.setItem(p+'piids',JSON.stringify(peerIids));
       localStorage.setItem(p+'pbgs2',JSON.stringify(peerProfileBgs));
       localStorage.setItem(p+'myChannels',JSON.stringify(myChannels));
@@ -1867,7 +1857,6 @@ function loadStorage(){
   myPrivacy=LS.get(p+'privacy',{})||{};
   myNotif=LS.get(p+'notif',{})||{};
   myPasscode=LS.get(p+'passcode','');
-  myChatWallpaper=LS.get(p+'chatWall','none');
   peerIids=LS.get(p+'piids',LS.get('sl_piids',{}));
   peerProfileBgs=LS.get(p+'pbgs2',LS.get('sl_pbgs2',{}));
   myChannels=LS.get(p+'myChannels',{});

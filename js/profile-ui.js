@@ -17,12 +17,11 @@ function buildThemeGrids(){
       const option=t=>{
         const art=t.look;
         const bg=art?_lookAssets(art):'--look-tone:var(--bg3);--look-light:var(--accent);';
-        const prev=art?`<img loading="lazy" decoding="async" alt="" src="${_lookImage(art.id,true)}">`:'';
         const paid=t.premium&&!myPremium;
         const name=t.id==='liketg'?'Классика':t.lbl;
         return `<button type="button" class="tp-opt" data-palette="${t.id}" aria-pressed="false"
           aria-label="${esc(name)}${paid?' · Premium':''}" style="${bg}">
-          <span class="tp-prev" style="background:${t.grad}">${prev}<i></i><i></i>
+          <span class="tp-prev" style="background:${t.grad}"><i></i><i></i>
           ${paid?'<span class="tp-lock-badge">'+_tpLockSvg+'</span>':''}</span>
           <span class="tp-lbl">${esc(name)}</span></button>`;
       };
@@ -30,7 +29,7 @@ function buildThemeGrids(){
       const skins=THEMES.filter(t=>t.look);
       const defaults=basic.map(id=>THEMES.find(t=>t.id===id));
       grid.innerHTML=row(old?[...defaults,old]:defaults,'tp-classics')+
-        '<div class="tp-section-hdr free">Коллекции</div>'+row(skins.filter(t=>!t.premium))+
+        '<div class="tp-section-hdr free">Цвета</div>'+row(skins.filter(t=>!t.premium))+
         '<div class="tp-section-hdr premium">'+_tpStarSvg+' SLON Premium</div>'+row(skins.filter(t=>t.premium));
       grid.dataset.catalog=signature;
       grid.onclick=e=>{
@@ -229,10 +228,6 @@ function closePeerProfile(){
   _rpDock(false);
 }
 
-function _applyChatWallpaper(){
-  if(typeof _lookPaintChat==='function')_lookPaintChat($('msgs'),myChatWallpaper);
-}
-function showWallpaperPicker(){openMyProfilePanel();_spCustomize('chat');}
 function showRgbProfilePicker(){openMyProfilePanel();_spCustomize('color');}
 const _patUrlMemo={};
 function _getProfileBgStyle(bgId,bgColor,pattern){
@@ -266,8 +261,7 @@ function updateProfileDisplay(){
   window._dockSync?.();
   _updateStoryAvatar();
   const bgEl=$('profHeroBg');if(bgEl)bgEl.style.background=_getProfileBgStyle(myProfileBg,myProfileBgColor,myProfilePattern);
-  if(typeof _wallpaperApply==='function')_wallpaperApply($('profHeroWp'),myProfileWallpaper||'');
-  if(typeof _fxApply==='function')_fxApply($('profHeroWp')?.parentElement,myAvFrame);
+  if(typeof _fxApply==='function')_fxApply($('profHero2'),myAvFrame);
   const avEl=$('profAvEl');
   if(avEl){
     avEl.innerHTML='';

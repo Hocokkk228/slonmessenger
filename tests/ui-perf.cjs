@@ -71,7 +71,7 @@ async function setup(browser) {
     document.documentElement.style.setProperty('--safe-area-inset-bottom','12px');
     for(let i=0;i<200;i++){
       if(i%4===0) addUnread('peer'+i);
-      if(i%5===1){peerAvFrames['peer'+i]='|||hw_mist';_npPaint('peer'+i);}
+      if(i%5===1){peerAvFrames['peer'+i]='tabby|||hw_mist';updateSbName('peer'+i);}
     }
     if(window.innerWidth<=640) _mobileShowList();
   }, process.env.THEME||'dark');
@@ -385,7 +385,7 @@ async function timings(page){
   const result=await page.evaluate(async ()=>{
     const trace={};
     const log=(k,v)=>(trace[k]||=[]).push(Math.round(v*10)/10);
-    for(const k of ['openChat','_rcShow','_updatePinnedBar','renderChat','updateChatHeader','_sendRead','_updateWindowTitle','_gcRenderBar','_syncInpState','_applyChatWallpaper','closeSidebar','_afBanner','showChatElements','_buildChatDropdown','updateReconBanner']){
+    for(const k of ['openChat','_rcShow','_updatePinnedBar','renderChat','updateChatHeader','_sendRead','_updateWindowTitle','_gcRenderBar','_syncInpState','closeSidebar','_afBanner','showChatElements','_buildChatDropdown','updateReconBanner']){
       if(typeof window[k]!=='function')continue;
       const prev=window[k];
       window[k]=function(...args){

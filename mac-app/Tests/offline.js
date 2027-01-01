@@ -17,6 +17,9 @@
   localStorage.setItem('sl_u_demo_names',JSON.stringify(users));
   localStorage.setItem('sl_u_demo_chats',JSON.stringify(chats));
   localStorage.setItem('sl_u_demo_legal','2026-09-27');
+  // Данные старой версии, в которой существовали обои.
+  localStorage.setItem('sl_u_demo_chatWall',JSON.stringify('souls'));
+  localStorage.setItem('sl_u_demo_profWp',JSON.stringify('souls'));
   localStorage.setItem('sl_glass','max');
   localStorage.setItem('sl_winter','off');
 })();

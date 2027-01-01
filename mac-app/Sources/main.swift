@@ -96,8 +96,8 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         let theme: NSAppearance.Name = scene.light ? .aqua : .darkAqua
         if window.appearance?.name != theme { window.appearance = NSAppearance(named:theme) }
         guard overlay.present(scene) else { overlay.clear(); return (false,nil) }
-        if scene.chat != nil && overlay.backdrop.isHidden { return ("webChat",nil) }
-        return (true,nil)
+        let backdrop=overlay.backdrop
+        return (["chat": backdrop.chatVisible, "sidebar": backdrop.sidebarVisible],nil)
     }
 
     func invoke(_ action:String) {

@@ -16,30 +16,53 @@ body.mac-slon #mxBody:has(+ .mx-nav[data-mac-nav]){
   mask-image:linear-gradient(black calc(100% - var(--nav-space) - 18px),transparent calc(100% - var(--nav-space)));
 }
 body.mac-slon .mx-fullscreen-active #mxBody:has(+ .mx-nav[data-mac-nav]){--nav-space:94px;}
-/* Подложка с обоями и двумя NSGlassEffectView занимает ровно ту же
-   область, что и веб-страница. Над ней остаются исходные кнопки,
-   оформление имени, поле ввода, выделение и контекстные меню. */
-body.mac-slon[data-mac-chat]{
+/* Кнопки, оформление имени, текстовые поля и выделение остаются в WebKit. */
+body.mac-slon:is([data-mac-chat],[data-mac-side]){
   background-color:transparent!important;
   transition-property:color;
   --mac-ink:#f3f7fc;--mac-secondary:#d9e2ed;
   --mac-status:color-mix(in srgb,var(--accent) 38%,#f6faff);
   --mac-listening:#89efb2;
 }
-body.mac-slon[data-mac-chat]:is([data-theme=light],[data-theme=liketg],[data-theme=arctic],[data-theme=barbie]){
+body.mac-slon:is([data-mac-chat],[data-mac-side]):is([data-theme=light],[data-theme=liketg],[data-theme=arctic],[data-theme=barbie]){
   --mac-ink:#131a23;--mac-secondary:#29313d;
   --mac-status:color-mix(in srgb,var(--accent) 28%,#0b1320);
   --mac-listening:#053e26;
 }
-body.mac-slon[data-mac-chat][data-theme="liketg"]{background-size:0 0!important;}
-body.mac-slon[data-mac-chat][data-theme="liketg"]:not(:has(#msgs.look-chat))::before{
+body.mac-slon:is([data-mac-chat],[data-mac-side])[data-theme="liketg"]{background-size:0 0!important;}
+body.mac-slon[data-mac-chat][data-theme="liketg"]::before{
   content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  clip-path:inset(0 0 0 var(--pattern-left,0px));
   background-image:inherit;background-size:260px 260px,cover,cover,cover,cover;
   mask-image:linear-gradient(transparent var(--pattern-from),black calc(var(--pattern-from) + 40px),
     black calc(var(--pattern-to) - 40px),transparent var(--pattern-to));
 }
-body.mac-slon[data-mac-chat] #chatPane,
-body.mac-slon[data-mac-chat] #chatPane #msgs.look-chat{
+/* Цветовые пятна слева рисует AppKit за стеклом. Сохранён правый блик чата. */
+body.mac-slon[data-mac-side] .app>.main{
+  background:radial-gradient(ellipse 44% 60% at 86% 89%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 78%);
+}
+html body.mac-slon #sidebar.sidebar[data-mac-slot="sidebar"],
+html body.mac-slon #sidebar .sb-search-wrap[data-mac-slot="search"]{
+  background:none!important;box-shadow:none!important;border-color:transparent!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  isolation:isolate;
+}
+html body.mac-slon #sidebar[data-mac-slot="sidebar"]::before,
+html body.mac-slon #sidebar .sb-search-wrap[data-mac-slot="search"]::after{content:none!important;}
+body.mac-slon #sidebar[data-mac-slot="sidebar"] :is(#sbList,#sbGlobal) {
+  --text1:var(--mac-ink);--text2:color-mix(in srgb,var(--mac-secondary) 88%,transparent);
+  color:var(--text1);
+}
+body.mac-slon #sidebar .sb-search-wrap[data-mac-slot="search"] #sbSearchInp{
+  display:block;min-width:0;caret-color:var(--mac-status);
+  font-family:inherit;color:var(--mac-ink);border-color:transparent!important;
+}
+body.mac-slon #sidebar .sb-search-wrap[data-mac-slot="search"] #sbSearchInp::placeholder{
+  color:var(--mac-secondary);opacity:0.90;
+}
+body.mac-slon #sidebar .sb-search-wrap[data-mac-slot="search"] .sb-search-ico{fill:var(--mac-secondary);}
+body.mac-slon #sidebar .sb-search-wrap[data-mac-slot="search"]:focus-within .sb-search-ico{fill:var(--mac-status);}
+body.mac-slon[data-mac-chat] #chatPane{
   background:transparent!important;
 }
 body.mac-slon[data-mac-chat] #chatPane #msgs{

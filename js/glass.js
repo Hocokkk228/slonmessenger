@@ -72,9 +72,8 @@
   const direct=CSS.supports('backdrop-filter','url("#slonRefraction")')&&/(Chrom(e|ium)|Edg)\//.test(navigator.userAgent);
   if(!direct&&!/AppleWebKit/i.test(navigator.userAgent))return;
   // WebKit принимает url() в backdrop-filter, но пропускает смещение.
-  // Применяем тот же SVG к фрагменту уже выбранных обоев. Подставляем
-  // только штатный фон приложения. Снимков DOM и копий переписки нет.
-  let projectionFrame=0,art=null;
+  // На экране входа смещаем фрагмент градиента за полем ввода.
+  let projectionFrame=0;
   const project=()=>{
     if(!direct&&!projectionFrame)projectionFrame=requestAnimationFrame(projectBackground);
   };
@@ -98,51 +97,29 @@
   }
   function projectBackground(){
     projectionFrame=0;
-    const auth=$('usernameOverlay'),list=$('msgs');
+    const auth=$('usernameOverlay');
     const login=auth?.classList.contains('show')&&auth.getBoundingClientRect();
-    const look=list?.classList.contains('look-chat') ? list.dataset.chatLook : '';
-    if((art?.look||'')!==(look||'')){
-      art=null;
-      if(look&&typeof _lookImage==='function'&&/^[a-z0-9_-]+$/i.test(look)){
-        const img=new Image();
-        img.onload=project;
-        img.src=_lookImage(look);
-        art={img,look};
-      }
-    }
-    let rect=null;
-    if(art?.img.naturalWidth&&list.offsetWidth&&!login){
-      const {x,y,width:w,height:h}=list.getBoundingClientRect();
-      const iw=art.img.naturalWidth,ih=art.img.naturalHeight;
-      const scale=Math.max(w/iw,h/ih),width=iw*scale,height=ih*scale;
-      // Как у #msgs.look-chat: background-position 78% 50%, size cover.
-      rect={x:x+(w-width)*.78,y:y+(h-height)*.5,width,height};
-    }
     for(const [el,entry] of surfaces){
-      const sky=auth.contains(el);
-      if(!(sky?login:rect)||el.hasAttribute('data-mac-slot')||!el.offsetWidth){
+      if(!login||el.hasAttribute('data-mac-slot')||!el.offsetWidth){
         release(el,entry);continue;
       }
       if(!entry.filter){
         if(entry.w>=24&&entry.h>=24)paint(el,entry);
         continue;
       }
-      if(sky)setProjection(el,entry,'sky',login,'var(--slon-light)');
-      else setProjection(el,entry,'photo',rect,'url("'+art.img.src+'")');
+      setProjection(el,entry,'sky',login,'var(--slon-light)');
     }
   }
   if(!direct){
     const changes=new MutationObserver(project);
-    for(const el of [$('usernameOverlay'),$('authLogin'),$('authRegister'),$('msgs'),$('sidebar'),$('chatPane')]){
-      if(el)changes.observe(el,{attributes:true,attributeFilter:['class','data-chat-look','style']});
+    for(const el of [$('usernameOverlay'),$('authLogin'),$('authRegister')]){
+      if(el)changes.observe(el,{attributes:true,attributeFilter:['class','style']});
     }
     const layout=new ResizeObserver(project);
-    // Обои растянуты на весь прямоугольник. При вводе меняется лишь
-    // padding ленты, его нельзя повторно измерять внутри ResizeObserver.
-    for(const el of [$('msgs'),$('usernameOverlay'),$('authCard')])if(el)layout.observe(el,{box:'border-box'});
+    for(const el of [$('usernameOverlay'),$('authCard')])if(el)layout.observe(el,{box:'border-box'});
     $('usernameOverlay')?.addEventListener('scroll',project,{passive:true});
     for(const type of ['transitionend','animationend'])document.addEventListener(type,e=>{
-      if(e.target.matches?.('.chat,.sidebar,.auth-sec,.username-card,.username-overlay'))project();
+      if(e.target.matches?.('.auth-sec,.username-card,.username-overlay'))project();
     },true);
     addEventListener('resize',project);
   }
@@ -219,10 +196,7 @@
   }
   async function paint(el,entry){
     const {w,h,blur}=entry;
-    if(!direct){
-      if(el.hasAttribute('data-mac-slot'))return;
-      if(!el.closest('#usernameOverlay')&&!art?.img.naturalWidth)return;
-    }
+    if(el.hasAttribute('data-mac-slot'))return;
     if(!el.isConnected||!w||!h||document.body.matches('.glass-lo,.glass-off,.perf-noblur'))return;
     const radius=Math.min(entry.radius,w/2,h/2);
     const strength=Math.round(Math.min(radius*2.26,entry.strength));
@@ -285,13 +259,6 @@
       if(!direct){
         many($('usernameOverlay'),'.auth-field,.auth-hello',24,54,3);
         if(!document.body.classList.contains('mac-slon'))watch($('authTabs'),24,54,3);
-        one('#chatPane .inp-row',26,39,7);
-        watch($('pinnedBar'),20,34,6);
-        if(media.matches){
-          one('#chatHdr .ch-pill',26,42,7);
-          one('#chatHdr .ch-back',28,52,4);
-          one('#chActs',26,51,5);
-        }else one('#chatHdr',24,38,8);
         project();
         return;
       }

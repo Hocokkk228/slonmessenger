@@ -1,4 +1,4 @@
-// Набор задаёт пять независимых деталей. Личные данные не входят в комплект.
+// Общая палитра для отдельных рамок, эффектов, цветов и узоров.
 // [код, название, тон, свет, акцент, мотив, коллекция, Premium]
 const LOOKS=[
   ["souls","Пленённые души","111113","bbc3cc","767985","ghost","dark",false],
@@ -41,9 +41,7 @@ const LOOK_SPECIAL=[
 ];
 const AV_FRAMES=[{id:'',name:'Без рамки'},...LOOK_SPECIAL,...LOOKS];
 const AV_FRAME_MAP=Object.fromEntries(AV_FRAMES.map(f=>[f.id,f]));
-const PROFILE_WALLPAPERS=[{id:'',name:'Без обоев'},...LOOKS];
 const PROFILE_FX=[{id:'',name:'Без эффекта'},...LOOKS];
-const NAME_PLATES=[{id:'',name:'Без плашки'},...LOOKS];
 const LOOK_FIT={
   boom:[177,176,124],
   doom:[175,167,107],
@@ -96,19 +94,17 @@ function _lookId(id,frame=false){
   return (frame?Object.hasOwn(AV_FRAME_MAP,key):LOOK_MAP.has(key))?key:'';
 }
 function _avFrameParse(val){
-  const [id,,fx,np]=String(val||'').split('|');
-  return {id:_lookId(id,true),color:'',fx:_lookId(fx),np:_lookId(np)};
+  // Четвёртое поле старых клиентов содержало картинку строки чата.
+  const [id,,fx]=String(val||'').split('|');
+  return {id:_lookId(id,true),color:'',fx:_lookId(fx)};
 }
-function _cosJoin(o){return [o.id,'',o.fx,o.np].join('|').replace(/\|+$/,'');}
+function _cosJoin(o){return [o.id,'',o.fx].join('|').replace(/\|+$/,'');}
 function _cosDraft(){return _avFrameParse(_spDraft?_spDraft.avFrame:myAvFrame);}
 function _lookAssets(p){
   return '--look-tone:'+p.tone+';--look-light:'+p.light+';--look-accent:'+p.accent+';';
 }
 const LOOK_DIR=(document.querySelector('meta[name="slon-art"][content="1"]')?
   location.origin+'/':'')+'img/styles/';
-function _lookImage(id,small=false){
-  return LOOK_DIR+id+(small?'-sm':'')+'.webp';
-}
 function _lookFrame(id){return LOOK_DIR+id+'-frame.webp';}
 function _lookStyles(el,p){
   for(const key of ['tone','light','accent'])el.style.setProperty('--look-'+key,p[key]);
@@ -292,26 +288,6 @@ function _avFrameReveal(host){
   f.animate?.([{opacity:0,transform:'scale(.91)'},{opacity:1,transform:'scale(1)'}],
     {duration:255,easing:'cubic-bezier(.15,.87,.29,1)'});
 }
-function _wallpaperApply(host,raw){
-  if(!host)return;
-  const id=_lookId(raw);
-  if((host.dataset.look||'')===id&&(!id||host.firstChild))return;
-  host.classList.toggle('active',!!id);host.dataset.look=id;
-  host.replaceChildren();
-  if(!id)return;
-  const p=LOOK_MAP.get(id);_lookStyles(host,p);
-  const layer=document.createElement('slon-ornament');
-  layer.setAttribute('aria-hidden','true');
-  layer.className='look-wall';
-  if(id==='souls'){
-    layer.style.setProperty('--ls-art','url("'+_lookImage(id)+'")');
-    layer.innerHTML=_lookFxInner(p);
-  }else{
-    const bg=document.createElement('img');bg.alt='';bg.className='look-picture';bg.decoding='async';
-    bg.src=_lookImage(id);layer.append(bg);
-  }
-  host.append(layer);
-}
 function _profThemeApply(el,id){
   if(!el)return;
   const p=LOOK_MAP.get(id);
@@ -321,7 +297,7 @@ function _profThemeApply(el,id){
   el.classList.toggle('prof-themed',!!(p||old));
 }
 
-// Векторная миниатюра каждого набора используется также в узорах профиля.
+// Векторные значки эффектов и узоров профиля.
 const LOOK_GLYPHS={
   medal:'M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20ZM12 5l1.9 4.5 4.9.4-3.8 3.2 1.2 4.8-4.2-2.6-4.2 2.6L9 13.1l-3.8-3.2 4.9-.4Z',
   ghost:'M4 20V10a8 8 0 0 1 16 0v10l-4-2.8-4 3.2-4-3.2L4 20ZM9 10v2m6-2v2m-5 3q2-2 4 0',
@@ -419,31 +395,15 @@ function _fxApply(host,val){
   el.setAttribute('aria-hidden','true');
   el.className='pfx look-fx fx-'+fx;
   _lookStyles(el,p);
-  if(fx==='souls')el.style.setProperty('--ls-art','url("'+_lookImage('souls')+'")');
+  if(fx==='souls')el.style.setProperty('--ls-art','url("'+LOOK_DIR+'souls.webp")');
   el.innerHTML=_lookFxInner(p);
   host.appendChild(el);
 }
-function _npApply(el,val){
-  if(!el)return;
-  const {np,id}=_avFrameParse(val);
-  if((el.dataset.lookAvatar||'')!==id){
-    const av=el.querySelector(':scope > .sb-av,:scope > .lk-small-av');
-    if(av){
-      _avFrameApply(av,id,true);
-      if(id)el.dataset.lookAvatar=id;else delete el.dataset.lookAvatar;
-    }
-  }
-  if((el.dataset.np||'')===np&&(!np||el.querySelector(':scope > .np')))return;
-  el.querySelector(':scope > .np')?.remove();
-  el.classList.toggle('np-host',!!np);
-  if(!np){delete el.dataset.np;return;}
-  const p=LOOK_MAP.get(np),d=document.createElement('slon-ornament');
-  el.dataset.np=np;d.className='np look-plate plate-'+np;
-  d.setAttribute('aria-hidden','true');_lookStyles(d,p);
-  d.innerHTML=`<img loading="lazy" decoding="async" alt="" src="${_lookImage(np,true)}">`;
-  el.prepend(d);
+// В списке чатов меняется только аватар. Рамка компактная и статическая.
+function _paintRowFrame(el,val){
+  const avatar=el?.querySelector(':scope > .sb-av,:scope > .lk-small-av');
+  if(avatar&&(val||avatar.dataset.avframe))_avFrameApply(avatar,val,true);
 }
-function _npPaint(pid){_npApply($('si-'+pid),peerAvFrames[pid]||'');}
 function _lookPatternSvg(pat){
   const p=LOOK_MAP.get(pat.look);if(!p)return '';
   const shape=`<symbol id="em" viewBox="0 0 24 24"><path d="${LOOK_GLYPHS[p.motif]}" fill="none" stroke="#fff" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"/></symbol>`;
@@ -478,25 +438,10 @@ function _lookPatternId(id){
     pat_e_cool:'mercury',pat_e_star:'crescent',pat_e_fire:'flame',pat_e_skull:'souls'};
   return 'weave_'+(legacy[id]||'prism')+'_orbit';
 }
-function _lookChatId(value){return _lookId(value)||'none';}
-function _lookPaintChat(el,value){
-  if(!el)return;
-  const id=_lookChatId(value),p=LOOK_MAP.get(id);
-  if(el.dataset.chatLook===id)return;
-  el.dataset.chatLook=id;
-  el.classList.toggle('look-chat',!!p);
-  if(!p){
-    el.style.removeProperty('--chat-art');el.style.removeProperty('--chat-ink');
-    return;
-  }
-  el.style.setProperty('--chat-art','url("'+_lookImage(p.id)+'")');
-  el.style.setProperty('--chat-ink',p.tone);
-}
 const LOOK_LAYOUTS=[['orbit','Орбита'],['dust','Россыпь'],['tile','Сетка']];
 for(const p of LOOKS){
   THEMES.push({id:'skin_'+p.id,lbl:p.name,premium:p.prem,look:p,
     grad:'linear-gradient(125deg,'+p.tone+','+p.accent+')'});
-  CHAT_WALLPAPERS[p.id]={label:p.name,prem:p.prem};
   for(const [layout,name] of LOOK_LAYOUTS){
     PREMIUM_BG_PATTERNS.push({id:'weave_'+p.id+'_'+layout,look:p.id,layout,
       label:p.name+' · '+name,emoji:_lookGlyph(p),prem:p.prem});

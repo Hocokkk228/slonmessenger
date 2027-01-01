@@ -1,5 +1,5 @@
-// Док находится над WebKit. Материал шапки и поля ввода находится под
-// WebKit, поэтому нативная линза никогда не искажает текст и каретку.
+// Док находится над WebKit. Стекло чата, списка и поиска находится под
+// WebKit, поэтому системная линза не искажает текст и каретку.
 (() => {
   const host = window.webkit?.messageHandlers?.slonGlass;
   const id = k => document.getElementById(k);
@@ -10,6 +10,7 @@
   document.head.appendChild(style);
   body.classList.add('mac-slon');
   const account = id('authTabs');
+  const search=id('sbSearchInp'),searchWrap=search?.closest('.sb-search-wrap'),notice=id('sbUpd');
   const pane=id('chatPane'),header=id('chatHdr'),list=id('msgs'),composer=id('inpWrap');
   const row=composer?.querySelector('.inp-row'),reply=id('replyBar'),input=id('msgInp');
   const barParts=new Set([header,row,reply]);
@@ -34,7 +35,7 @@
       _mxTab(key);
     } else if (key==='find') {
       _tabGo('chats');
-      id('sbSearchInp')?.focus();
+      search?.focus();
     }
     schedule();
   };
@@ -79,15 +80,19 @@
       el.querySelectorAll('button').forEach(b=>b.removeAttribute('tabindex'));
     }
   }
-  function activate(next,chat=null) {
+  function activate(next,chat=null,side=null) {
     if (!chat) for (const el of barParts) next.delete(el);
+    if (!side) {next.delete(sidebar);next.delete(searchWrap);}
+    body.toggleAttribute('data-mac-side',!!side);
     body.toggleAttribute('data-mac-chat',!!chat);
-    if (chat && body.dataset.theme==='liketg' && !chat.paper) {
+    if (chat && body.dataset.theme==='liketg') {
+      body.style.setProperty('--pattern-left',Math.floor(chat.area.x)+'px');
       body.style.setProperty('--pattern-from',Math.ceil(chat.head.y+chat.head.h)+'px');
       body.style.setProperty('--pattern-to',Math.floor(chat.field?.y??innerHeight)+'px');
     } else if (body.style.getPropertyValue('--pattern-from')) {
       body.style.removeProperty('--pattern-from');
       body.style.removeProperty('--pattern-to');
+      body.style.removeProperty('--pattern-left');
     }
     for (const el of active.keys()) if (!next.has(el)) restore(el);
     for (const [el,kind] of next) if (!active.has(el)) {
@@ -114,14 +119,32 @@
     const glass = !body.matches('.glass-off,.perf-noblur,.glass-lo') && !opaque.matches;
     const motion = !body.matches('.perf-noanim') && !reduced.matches;
     const buttons = [], next = new Map(), targets = new Set([sidebar,auth]);
-    let dock = null,chat = null;
-    if (glass && !login && !player && innerWidth>640 && pane && header && row && list &&
-        !sidebar.classList.contains('mx-fullscreen-active')) {
+    let dock = null,chat = null,side=null;
+    const underlay=glass && !login && !player && innerWidth>640 &&
+      !sidebar.classList.contains('mx-fullscreen-active');
+    if (underlay) {
+      if (notice) targets.add(notice);
+      if (searchWrap) targets.add(searchWrap);
+      const box=measure(sidebar,true);
+      if (box && sidebar.offsetWidth) {
+        const radius=(parseFloat(getComputedStyle(sidebar).borderTopLeftRadius)||0)*box.w/sidebar.offsetWidth;
+        // При выезде архива и настроек поле движется с веб-панелью.
+        // До остановки оставляем штатный фон. Геометрию текста не читаем.
+        const visible=!pop && !sidebar.matches('.sp-open,.arc-open,.contact-share-open,.contact-share-closing') &&
+          !id('contactsPanel')?.classList.contains('show') && !id('arcPanel')?.classList.contains('open');
+        const field=visible ? measure(searchWrap,true) : null;
+        const aligned=field && field.x>=box.x && field.x+field.w<=box.x+box.w &&
+          !searchWrap.parentElement.getAnimations().some(a=>a.playState==='running');
+        side={box,radius,search:aligned?field:null,focus:!!aligned && document.activeElement===search};
+        next.set(sidebar,'sidebar');
+        if (aligned) next.set(searchWrap,'search');
+      }
+    }
+    if (underlay && pane && header && row && list && !list.classList.contains('look-chat')) {
       for (const el of [pane,header,list,composer,row]) targets.add(el);
       const area=measure(list,true),head=measure(header,true),field=measure(composer,true);
       if (area && head) {
-        const paper=list.classList.contains('look-chat')?list.dataset.chatLook:'';
-        chat={area,head,field,paper:paper||'',...colors(),focus:document.activeElement===input};
+        chat={area,head,field,focus:document.activeElement===input};
         next.set(header,'header');
         if (field) {
           next.set(row,'composer');
@@ -193,14 +216,15 @@
       }
       watching=targets;
     }
-    const scene={width:innerWidth,height:innerHeight,light,english:document.documentElement.lang==='en',motion,glass,buttons,dock,chat};
+    const scene={width:innerWidth,height:innerHeight,light,english:document.documentElement.lang==='en',
+      motion,glass,buttons,dock,chat,sidebar:side,palette:chat||side?colors():null};
     const json=JSON.stringify(scene);
     if (json===last && next.size===active.size && [...next.keys()].every(el=>active.has(el))) return;
     last=json;
     const request=++generation;
     host.postMessage(scene).then(accepted=>{
       if (request!==generation) return;
-      activate(accepted ? next : new Map(),accepted===true?chat:null);
+      activate(accepted ? next : new Map(),accepted?.chat?chat:null,accepted?.sidebar?side:null);
     },()=>{ if (request===generation) activate(new Map()); });
   }
   for (const el of [document.documentElement,body,auth,sidebar,...['spPanel','contactsPanel','arcPanel','splash','usernameOverlay',
@@ -209,7 +233,7 @@
   }
   for (const event of ['transitionend','animationend','transitioncancel']) {
     document.addEventListener(event,e=>{
-      if (e.target.matches?.('.auth-sec,.sp-page,.sp-panel,.mx-nav,.sidebar,.contacts-panel,.modal,.splash,.mm-fp,.fp-cap,.fab-btn,.sb-hamburger')) schedule();
+      if (e.target.matches?.('.auth-sec,.sp-page,.sp-panel,.mx-nav,.sidebar,.sb-search,.sb-upd,.arc-panel,.contacts-panel,.modal,.splash,.mm-fp,.fp-cap,.fab-btn,.sb-hamburger')) schedule();
     },true);
   }
   // WebKit останавливает кадры перекрытого окна. После изменения размера
@@ -220,8 +244,10 @@
     paint();
   };
   addEventListener('resize',schedule);
-  input?.addEventListener('focus',schedule);
-  input?.addEventListener('blur',schedule);
+  for (const field of [input,search]) {
+    field?.addEventListener('focus',schedule);
+    field?.addEventListener('blur',schedule);
+  }
   addEventListener('pageshow',window.__slonMacRefresh);
   document.addEventListener('visibilitychange',()=>{
     if (!document.hidden) window.__slonMacRefresh();
