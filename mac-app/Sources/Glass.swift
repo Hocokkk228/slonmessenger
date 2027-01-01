@@ -19,12 +19,13 @@ struct GlassScene: Decodable {
         let box: Box
         let kind: DockMode
         let selected: String
+        let interactive: Bool
     }
     enum Role: String,Decodable { case menu, compose, collapse, more, lyrics, playback }
     struct Button: Decodable {
         let box: Box
         let role: Role
-        let on: Bool
+        let on, covered: Bool
         let shuffle, repeatMode: Int?
         let centers: [CGFloat]?
     }
@@ -107,11 +108,14 @@ final class GlassOverlay: NSView {
     }
     required init?(coder:NSCoder) { nil }
     override func hitTest(_ point:NSPoint) -> NSView? {
-        guard !dock.isHidden, dock.frame.contains(convert(point,from:superview)) else { return nil }
-        return super.hitTest(point)
+        guard !isHidden,!dock.isHidden,dock.interactive,let parent=dock.superview else {return nil}
+        let p=parent.convert(point,from:superview)
+        guard dock.frame.contains(p) else {return nil}
+        return dock.hitTest(p)
     }
     func clear() {
         current = nil
+        isHidden = true
         backdrop.isHidden = true
         for button in buttons.values { button.removeFromSuperview() }
         buttons.removeAll()
@@ -162,20 +166,33 @@ final class GlassOverlay: NSView {
         let name: NSAppearance.Name = scene.light ? .aqua : .darkAqua
         if appearance?.name != name { appearance = NSAppearance(named:name) }
         backdrop.frame = bounds
-        backdrop.update(scene,scale:scale,backing:backing)
+        backdrop.update(scene,scale:scale,backing:backing,buttons:layout,dock:dockRect)
+        // Меню, диалоги и их подложки лежат в WebKit. Основной док и
+        // кнопки остаются под ними даже когда перекрыт только один значок.
+        let behind=backdrop.sidebarVisible
+        let dockHost:NSView = behind && scene.dock?.kind == .main ? backdrop : self
+        if dock.superview !== dockHost { dockHost.addSubview(dock) }
         for id in buttons.keys where layout[id] == nil { buttons.removeValue(forKey:id)?.removeFromSuperview() }
         for button in scene.buttons {
             if buttons[button.role] == nil {
                 let view = GlassButton(button.role)
                 buttons[button.role] = view
-                addSubview(view,positioned:.below,relativeTo:dock)
             }
-            if let frame = layout[button.role] { buttons[button.role]?.update(button,frame,scale:scale) }
+            let host:NSView = behind && (button.role == .menu || button.role == .compose) ? backdrop : self
+            if let view=buttons[button.role],let frame=layout[button.role] {
+                if view.superview !== host { host.addSubview(view) }
+                view.update(button,frame,scale:scale)
+                view.isHidden=host === self && button.covered
+            }
         }
         if let row = scene.dock, let rect = dockRect {
             dock.configure(frame:rect,row:row,english:scene.english,glass:scene.glass,
                            motion:scene.motion && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                            resize:waitingForResize)
+            // Если за панелью нет прозрачного окна в WebKit (вход,
+            // плеер), её нельзя показывать поверх системного диалога.
+            // Сохраняем и экземпляры кнопок, и их места в разметке.
+            dock.isHidden=dockHost === self && !row.interactive
         } else { dock.dismiss() }
         waitingForResize = false
         isHidden = false

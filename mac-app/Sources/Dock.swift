@@ -101,12 +101,16 @@ final class DockButton: NSButton {
 @MainActor
 final class GlassDock: NSView {
     let lens = NSGlassEffectView()
+    private let rail=GlassLens(frame:.zero)
+    private let railHost=NSView()
+    private let aperture=CAShapeLayer()
     private let still = NSView()
     private let controls = NSView()
     private let tint = NSView()
     private(set) var buttons: [DockButton] = []
     private(set) var mode: DockMode?
     private(set) var selected = 0
+    private(set) var interactive = true
     private var english = false
     private var motion = true
     private var dragging = false
@@ -123,6 +127,11 @@ final class GlassDock: NSView {
     override init(frame:NSRect) {
         super.init(frame:frame)
         wantsLayer = true
+        railHost.wantsLayer=true
+        railHost.addSubview(rail)
+        aperture.fillRule = .evenOdd
+        railHost.layer?.mask=aperture
+        addSubview(railHost)
         lens.style = .clear
         if #available(macOS 27.0, *) {
             lens.effectIsInteractive = true
@@ -157,6 +166,11 @@ final class GlassDock: NSView {
         if snap { dragging = false }
         self.motion = motion
         self.english = english
+        if interactive != row.interactive {
+            interactive=row.interactive
+            setAccessibilityElement(interactive)
+            if !interactive { dragging=false }
+        }
         mode = row.kind
         frame = rect
         controls.frame = bounds
@@ -164,14 +178,20 @@ final class GlassDock: NSView {
         still.isHidden = glass
         still.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.21).cgColor
         layer?.cornerRadius = bounds.height/2
-        // Рейка плоская. Второй материал под движущейся линзой даёт
-        // отражение на отражении и размывает собственную границу.
+        // У основного дока весь контур стеклянный. Под движущейся
+        // каплей вырезаем отверстие, чтобы два материала не наслаивались.
         let light = effectiveAppearance.bestMatch(from:[.aqua,.darkAqua]) == .aqua
         let color = light ? NSColor(srgbRed:0.96,green:0.97,blue:0.99,alpha:1)
                           : NSColor(srgbRed:0.12,green:0.14,blue:0.18,alpha:1)
-        layer?.backgroundColor = color.withAlphaComponent(glass ? 0.86 : 1).cgColor
+        let useRail=glass && row.kind != .account
+        railHost.isHidden = !useRail
+        if useRail {
+            railHost.frame=bounds
+            rail.apply(bounds,radius:bounds.height/2,tint:color.withAlphaComponent(light ? 0.44 : 0.20))
+        }
+        layer?.backgroundColor = useRail ? nil : color.withAlphaComponent(glass ? 0.86 : 1).cgColor
         layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.09).cgColor
-        layer?.borderWidth = 0.5
+        layer?.borderWidth = useRail ? 0 : 0.5
         layer?.shadowRadius = 8
         layer?.shadowOpacity = 0.13
         layer?.shadowOffset = .init(width:0,height:-3)
@@ -206,7 +226,7 @@ final class GlassDock: NSView {
     private func local(_ e:NSEvent) -> NSPoint { convert(e.locationInWindow,from:nil) }
     private func nearest(_ x:CGFloat) -> Int { max(0,min(buttons.count-1,Int(((x-gap)/step).rounded(.down)))) }
     func begin(_ event:NSEvent) {
-        guard !isHidden, !buttons.isEmpty else { return }
+        guard !isHidden, interactive, !buttons.isEmpty else { return }
         dragging = true
         let i = nearest(local(event).x)
         destination = CGFloat(i)
@@ -234,7 +254,7 @@ final class GlassDock: NSView {
     }
     @objc private func choose(_ sender:NSButton) { commit(sender.tag) }
     private func commit(_ i:Int) {
-        guard !isHidden, let mode, buttons.indices.contains(i) else { return }
+        guard !isHidden, interactive, let mode, buttons.indices.contains(i) else { return }
         selected = i
         cancel()
         performAction?(mode.items[i].action)
@@ -281,10 +301,20 @@ final class GlassDock: NSView {
         CATransaction.setDisableActions(true)
         lens.frame = NSRect(x:x-width/2,y:(bounds.height-h)/2,width:width,height:h)
         lens.cornerRadius = h/2
+        if !railHost.isHidden {
+            let region=bounds.insetBy(dx:-14,dy:-14)
+            aperture.frame=region
+            aperture.contentsScale=window?.backingScaleFactor ?? 2
+            let shape=CGMutablePath()
+            shape.addRect(aperture.bounds)
+            shape.addRoundedRect(in:lens.frame.offsetBy(dx:-region.minX,dy:-region.minY),
+                                 cornerWidth:h/2,cornerHeight:h/2)
+            aperture.path=shape
+        }
         still.frame = lens.frame
         still.layer?.cornerRadius = h/2
         tint.layer?.cornerRadius = h/2
-        tint.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(0.095+0.04*lift).cgColor
+        tint.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent((mode == .account ? 0.095 : 0.22)+0.06*lift).cgColor
         CATransaction.commit()
     }
 }

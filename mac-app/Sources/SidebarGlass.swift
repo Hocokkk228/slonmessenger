@@ -10,20 +10,21 @@ extension GlassScene {
     }
 }
 
-// Две соседние линзы под WebKit. В месте поиска вырезаем капсулу в
-// материале панели. Его кромка и тень остаются за пределами выреза.
+// Линзы поиска, дока и кнопок находятся в вырезах общей панели.
+// На каждый участок приходится ровно одна стеклянная поверхность.
 @MainActor
 final class SidebarGlass: NSView {
     let panel=GlassLens(frame:.zero)
     let search=GlassLens(frame:.zero)
     private let carrier=NSView()
     private let cutout=CAShapeLayer()
-    private var windowInPanel=CGRect.null
+    private var openings:[CGRect]=[]
     private let topGlow=CAGradientLayer(), bottomGlow=CAGradientLayer()
 
     override init(frame:NSRect) {
         super.init(frame:frame)
         wantsLayer=true
+        layer?.masksToBounds=true
         for glow in [topGlow,bottomGlow] {
             glow.type = .radial
             glow.startPoint=CGPoint(x:0.5,y:0.5)
@@ -42,28 +43,32 @@ final class SidebarGlass: NSView {
 
     // Только при изменении размеров или позиции поля. Нет перерисовки
     // при вводе символов, работе со списком или изменении фокуса.
-    private func setOpening(_ rect:NSRect?,backing:CGFloat) {
-        guard let rect else {
+    private func setOpenings(_ fields:[NSRect],backing:CGFloat) {
+        let local=fields.filter(carrier.frame.contains).map {
+            $0.offsetBy(dx:-carrier.frame.minX,dy:-carrier.frame.minY)
+        }
+        guard !local.isEmpty else {
             carrier.layer?.mask=nil
-            windowInPanel = .null
+            openings=[]
             return
         }
-        let local=rect.offsetBy(dx:-carrier.frame.minX,dy:-carrier.frame.minY)
         let region=carrier.bounds.insetBy(dx:-24,dy:-24)
-        guard local != windowInPanel || cutout.frame != region || cutout.contentsScale != backing else {return}
-        windowInPanel=local
+        guard local != openings || cutout.frame != region || cutout.contentsScale != backing else {return}
+        openings=local
         cutout.frame=region
         cutout.contentsScale=backing
         let path=CGMutablePath()
         path.addRect(cutout.bounds)
-        let hole=local.offsetBy(dx:-region.minX,dy:-region.minY)
-        path.addRoundedRect(in:hole,cornerWidth:hole.height/2,cornerHeight:hole.height/2)
+        for frame in local {
+            let hole=frame.offsetBy(dx:-region.minX,dy:-region.minY)
+            path.addRoundedRect(in:hole,cornerWidth:hole.height/2,cornerHeight:hole.height/2)
+        }
         cutout.path=path
         carrier.layer?.mask=cutout
     }
 
     func apply(_ data:GlassScene.Sidebar?,scale:CGFloat,backing:CGFloat,
-               light:Bool,base:NSColor,accent:NSColor,adjustment:CGFloat) -> Bool {
+               light:Bool,base:NSColor,accent:NSColor,adjustment:CGFloat,controls:[NSRect]) -> Bool {
         guard let data,let rect=data.box.rect(in:bounds,scale:scale,backing:backing),
               rect.width>=180,rect.width<bounds.width*0.68,rect.height>=180,
               (0...64).contains(data.radius) else {return false}
@@ -84,15 +89,15 @@ final class SidebarGlass: NSView {
         glow(bottomGlow,0.07,0.97,0.39*0.78,0.48*0.78,light ? 0.12 : 0.18)
         let ink=NSColor(rgb:0x182334)
         let material=light ? NSColor.white : (base.blended(withFraction:0.60,of:ink) ?? ink)
-        let density=max(0.16,min(0.86,(light ? 0.48 : 0.27)+adjustment))
+        let density=max(0.06,min(0.74,(light ? 0.30 : 0.13)+adjustment))
         carrier.frame=rect
         panel.apply(carrier.bounds,radius:data.radius*scale,tint:material.withAlphaComponent(density))
-        setOpening(field,backing:backing)
+        setOpenings(controls+[field].compactMap{$0},backing:backing)
         if let field {
             let fill=light ? NSColor.white : NSColor(rgb:0x0b1727)
             let focus=fill.blended(withFraction:light ? 0.07 : 0.18,of:accent) ?? fill
             let edge=accent.blended(withFraction:0.28,of:light ? .black : .white) ?? accent
-            let alpha=max(0.32,min(0.90,(light ? 0.71 : 0.48)+adjustment))
+            let alpha=max(0.18,min(0.84,(light ? 0.46 : 0.29)+adjustment))
             search.apply(field,radius:field.height/2,tint:(data.focus ? focus : fill).withAlphaComponent(alpha),
                          focusRing:data.focus ? edge : nil)
         } else { search.isHidden=true }

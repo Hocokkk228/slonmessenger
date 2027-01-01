@@ -104,6 +104,19 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                       side.search.cornerRadius == side.search.bounds.height/2 &&
                       side.panel.superview?.layer?.mask != nil,
                       "панель и поиск по границам WebKit — \(label)")
+                let controls=await js("""
+                    [document.querySelector('.sb-hamburger'),$('fabBtn')].flatMap(el=>{
+                      const r=el.getBoundingClientRect();
+                      return [r.left,r.top,r.width,r.height];
+                    }).join(',')
+                    """)
+                let expected=controls.split(separator:",").compactMap{Double($0)}
+                let rects=[overlay.buttons[.menu],overlay.buttons[.compose]].compactMap{$0}.flatMap{ view in
+                    let r=view.convert(view.bounds,to:background)
+                    return [r.minX,background.bounds.height-r.maxY,r.width,r.height]
+                }
+                check(rects.count==8 && expected.count==8 && zip(rects,expected).allSatisfy{abs($0-$1)<=0.55},
+                      "меню и плюс над своими областями нажатия — \(label)")
             }
             @MainActor func checkDock(_ label:String) {
                 dock.layoutSubtreeIfNeeded()
@@ -142,6 +155,35 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 app.window.sendEvent(event(.leftMouseDown,portion))
                 app.window.sendEvent(event(.leftMouseUp,portion))
             }
+            @MainActor func checkShield(_ label:String,open:String,close:String,selector:String="#sideDock",
+                                        docked:Bool=false) async {
+                let ids=dock.buttons.map { ObjectIdentifier($0) }
+                let before=dock.frame,selected=dock.selected
+                let point=NSPoint(x:before.midX,y:before.midY)
+                await js(open+";void 0")
+                await wait(450)
+                let webHidden=await js("""
+                    (()=>{const el=document.querySelector('\(selector)');
+                      return !!el && el.dataset.macSlot==='dock' && getComputedStyle(el).opacity==='0';
+                    })()
+                    """)
+                let under=dock.superview===background
+                check(webHidden=="1" && (under ? !dock.isHidden : dock.isHidden) &&
+                      dock.buttons.map{ObjectIdentifier($0)}==ids && !ids.isEmpty,
+                      "веб-кнопки не подменяют док — \(label)")
+                check(dock.interactive==docked && (overlay.hitTest(point) != nil)==docked,
+                      "маршрутизация нажатий — \(label)")
+                if !docked {
+                    app.invoke("settings")
+                    await wait(100)
+                    check(dock.selected==selected && overlay.current?.dock != nil,"сочетание клавиш не обходит окно — \(label)")
+                }
+                await js(close+";void 0")
+                await wait(500)
+                check(dock.interactive && !dock.isHidden && dock.buttons.map{ObjectIdentifier($0)}==ids &&
+                      dock.frame==before && dock.selected==selected && overlay.hitTest(point) != nil,
+                      "те же кнопки после закрытия — \(label)")
+            }
             await wait(2350)
             if !edge,let screen=app.window.screen { app.window.setFrameOrigin(screen.visibleFrame.origin) }
             print(await js("[document.readyState,document.querySelectorAll('script').length,typeof _tabGo,typeof window.__slonMacSelect,typeof myUsername,window.fixtureErrors].join('|')"))
@@ -152,6 +194,7 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             checkDock("вход")
             check(!dock.isHidden && dock.mode == .account && overlay.buttons.isEmpty,"на входе только одна системная линза")
             check(background.isHidden,"материал чата не виден при входе")
+            await checkShield("окно на входе",open:"showModal('<b>Пример</b>')",close:"closeModal()",selector:"#authTabs")
             let authFrame=dock.frame
             check(await js("document.querySelectorAll('#authLogin [data-lens-src=sky]').length") == "2","WebKit преломляет фон двух полей")
             tap(0.76)
@@ -213,6 +256,77 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 })
                 """)
             check(controls=="1","аватар, имя, звонок, меню, ввод и голосовые получают клики")
+            // Меню использует на весь экран прозрачную подложку для клика мимо.
+            // Она должна забирать ввод, сохраняя в окне тот же нативный док.
+            @MainActor func checkHamburger(_ label:String) async {
+                let ids=dock.buttons.map {ObjectIdentifier($0)}
+                let rect=dock.frame
+                let before=overlay.buttons[.menu]
+                let compose=overlay.buttons[.compose]
+                await js("document.querySelector('.sb-hamburger').click();void 0")
+                await wait(410)
+                shot("menu-\(label)")
+                let info=await js("""
+                    (()=>{
+                      const nav=$('sideDock'),menu=$('hbMenu'),back=$('hbBackdrop');
+                      const button=document.querySelector('.sb-hamburger');
+                      const m=menu.getBoundingClientRect(),d=nav.getBoundingClientRect(),b=button.getBoundingClientRect();
+                      return [menu.matches('.show'),back.matches('.show'),nav.dataset.macSlot,button.dataset.macSlot,
+                        $('fabBtn').dataset.macSlot,getComputedStyle(nav).opacity,
+                        document.elementFromPoint(d.x+d.width/2,d.y+d.height/2).id,m.top>=b.bottom+2,m.bottom<=d.top-2,
+                        $('hbMenu').scrollHeight<=$('hbMenu').clientHeight+1].join(',');
+                    })()
+                    """)
+                print("hamburger",label,info,"dock",dock.isHidden,"buttons",overlay.buttons.count)
+                check(info=="true,true,dock,menu,compose,0,hbBackdrop,true,true,true",
+                      "меню между строкой поиска и доком — \(label)")
+                check(!dock.isHidden && dock.frame==rect && dock.buttons.map{ObjectIdentifier($0)}==ids &&
+                      overlay.buttons[.menu]===before && overlay.buttons[.compose]===compose,
+                      "меню не меняет кнопки AppKit — \(label)")
+                check(overlay.hitTest(NSPoint(x:rect.midX,y:rect.midY))==nil,
+                      "док не перехватывает закрытие меню — \(label)")
+                await checkBars("при открытом меню")
+                await checkSide("при открытом меню")
+                await js("$('hbThemeWrap').click();void 0")
+                await wait(270)
+                let flyout=await js("""
+                    (()=>{const f=$('hbFlyout').getBoundingClientRect(),d=$('sideDock').getBoundingClientRect();
+                      return $('hbFlyout').matches('.show') && f.right<=innerWidth && f.top>=0 && f.bottom<=d.top-2 &&
+                        $('hbFlyout').contains(document.elementFromPoint(f.left+30,f.top+20))})()
+                    """)
+                check(flyout=="1" && !dock.interactive,"подменю темы не перекрывает док — \(label)")
+                await js("$('hbBackdrop').click();void 0")
+                await wait(320)
+                check(!dock.isHidden && dock.buttons.map{ObjectIdentifier($0)}==ids &&
+                      overlay.hitTest(NSPoint(x:rect.midX,y:rect.midY)) != nil,
+                      "возврат управления тому же доку — \(label)")
+            }
+            await checkHamburger("wide")
+            check(app.window.backgroundColor.alphaComponent==1 && background.sidebar.layer?.masksToBounds==true,
+                  "под заголовком окна нет прозрачного просвета и выхода цветного слоя за границы")
+            await checkShield("темы",open:"openThemeOverlay()",close:"closeThemeOverlay()")
+            await checkShield("создание группы",open:"openWizard('group')",close:"closeWizard()")
+            await checkShield("закреплённый профиль",open:"showPeerProfile('peer0')",close:"closePeerProfile()",docked:true)
+            let tabIds=dock.buttons.map{ObjectIdentifier($0)}
+            await js("document.querySelector('.sb-hamburger').click();void 0")
+            await wait(320)
+            await js("document.querySelector('#hbMenu > button:nth-last-of-type(1)').click();void 0")
+            await wait(540)
+            check(dock.interactive && dock.selected==3 && dock.buttons.map{ObjectIdentifier($0)}==tabIds &&
+                  background.sidebarVisible && !dock.isHidden,"настройки из меню сохраняют системный док")
+            tap(0.125)
+            await wait(530)
+            await checkSide("из настроек обратно в чаты")
+            let plus=overlay.buttons[.compose]
+            await js("$('fabBtn').click();void 0")
+            await wait(340)
+            shot("compose")
+            check(overlay.buttons[.compose]===plus && overlay.current?.buttons.first(where:{$0.role == .compose})?.on==true,
+                  "плюс превращается в крестик без подмены кнопки")
+            await js("$('fabBtn').click();void 0")
+            await wait(310)
+            check(overlay.buttons[.compose]===plus && overlay.current?.buttons.first(where:{$0.role == .compose})?.on==false,
+                  "тот же плюс после закрытия")
             let searchFrame=background.sidebar.search.frame
             let center=NSPoint(x:searchFrame.midX,y:searchFrame.midY)
             check(overlay.hitTest(center)==nil && background.hitTest(center)==nil,
@@ -317,6 +431,7 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             for (x,key) in [(0.375,"contacts"),(0.875,"settings"),(0.125,"chats")] {
                 tap(x)
                 await wait(600)
+                shot(key)
                 check(overlay.current?.dock?.selected==key,"выбрана вкладка \(key)")
                 checkDock(key)
                 if key=="chats" { await checkSide("возврат на список") }
@@ -335,6 +450,7 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             shot("music")
             checkDock("музыка")
             check(dock.mode == .music && !dock.isHidden,"переход на музыку")
+            await checkShield("диалог над музыкой",open:"showModal('<b>Пример</b>')",close:"closeModal()",selector:".mx-nav")
             tap(0.85)
             await wait(590)
             shot("library")
@@ -373,6 +489,15 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             checkDock("узкое окно")
             await checkBars("узкое окно")
             await checkSide("узкое окно")
+            await checkHamburger("small")
+            await checkShield("всплывающий профиль",open:"showPeerProfile('peer0')",close:"closePeerProfile()")
+            app.window.setContentSize(NSSize(width:760,height:510))
+            await js("$('sbUpd').classList.add('on');void 0")
+            await wait(640)
+            await checkHamburger("minimum")
+            await js("$('sbUpd').classList.remove('on');void 0")
+            app.window.setContentSize(NSSize(width:835,height:568))
+            await wait(540)
             await js("""
                 $('chName').textContent='Длинное имя собеседника для проверки расположения кнопок';
                 $('chStatus').innerHTML=_npStatusHtml({t:'Очень длинное название песни',a:'Исполнитель'});
@@ -393,7 +518,9 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             await js("slonConfirm({title:'Оформление',text:'Применить тему?'});void 0")
             await wait(460)
             shot("dialog")
-            check(dock.isHidden,"под диалогом нет нативных кнопок")
+            check(!dock.isHidden && dock.superview===background && !dock.interactive &&
+                  overlay.hitTest(NSPoint(x:dock.frame.midX,y:dock.frame.midY))==nil,
+                  "над диалогом нет нативных кнопок, док остаётся под затемнением")
             await js("document.querySelector('.slcf-btn')?.click();document.body.dataset.theme='light';void 0")
             await wait(520)
             shot("light")

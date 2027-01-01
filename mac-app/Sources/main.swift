@@ -97,6 +97,8 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         if window.appearance?.name != theme { window.appearance = NSAppearance(named:theme) }
         guard overlay.present(scene) else { overlay.clear(); return (false,nil) }
         let backdrop=overlay.backdrop
+        let paint=NSColor(rgb:backdrop.isHidden ? 0x0d1420 : (scene.palette?.base ?? 0x0d1420))
+        if window.backgroundColor != paint { window.backgroundColor=paint }
         return (["chat": backdrop.chatVisible, "sidebar": backdrop.sidebarVisible],nil)
     }
 
@@ -124,6 +126,7 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
     }
     @objc func loadSite() {
         latest = nil
+        window.backgroundColor=NSColor(rgb:0x0d1420)
         overlay.clear()
         showingError = false
         errorPanel?.removeFromSuperview()
@@ -133,6 +136,7 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
     }
     func loadFailed() {
         overlay.clear()
+        window.backgroundColor=NSColor(rgb:0x0d1420)
         web.isHidden = true
         showingError = true
         guard let root = window.contentView else { return }

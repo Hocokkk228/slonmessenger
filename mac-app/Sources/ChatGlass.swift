@@ -71,6 +71,7 @@ final class GlassLens: NSGlassEffectView {
 
 @MainActor
 final class ChatBackdrop:NSView {
+    private let material=WindowGlass(frame:.zero)
     let header=GlassLens(frame:.zero)
     let composer=GlassLens(frame:.zero)
     let sidebar=SidebarGlass(frame:.zero)
@@ -81,6 +82,7 @@ final class ChatBackdrop:NSView {
     override init(frame:NSRect) {
         super.init(frame:frame)
         wantsLayer=true
+        addSubview(material)
         addSubview(sidebar)
         addSubview(header)
         addSubview(composer)
@@ -90,18 +92,25 @@ final class ChatBackdrop:NSView {
     required init?(coder:NSCoder) { nil }
     override func hitTest(_ point:NSPoint) -> NSView? { nil }
 
-    func update(_ scene:GlassScene,scale:CGFloat,backing:CGFloat) {
+    func update(_ scene:GlassScene,scale:CGFloat,backing:CGFloat,
+                buttons:[GlassScene.Role:NSRect],dock:NSRect?) {
         guard available,scene.glass,let palette=scene.palette,
               (0...0xffffff).contains(palette.base),(0...0xffffff).contains(palette.accent)
         else {isHidden=true;return}
         let base=NSColor(rgb:palette.base),accent=NSColor(rgb:palette.accent)
-        layer?.backgroundColor=base.cgColor
+        material.frame=bounds
         sidebar.frame=bounds
+        let controls=[buttons[.menu],buttons[.compose],scene.dock?.kind == .main ? dock : nil].compactMap{$0}
         sidebar.isHidden = !sidebar.apply(scene.sidebar,scale:scale,backing:backing,
-                                          light:scene.light,base:base,accent:accent,adjustment:palette.adjustment)
+                                          light:scene.light,base:base,accent:accent,adjustment:palette.adjustment,
+                                          controls:controls)
         let shown=applyChat(scene.chat,scale:scale,backing:backing,light:scene.light,
                             base:base,accent:accent,adjustment:palette.adjustment)
         if !shown { header.isHidden=true;composer.isHidden=true }
+        material.update(side:sidebar.isHidden ? nil : sidebar.panel.convert(sidebar.panel.bounds,to:self),
+                        corner:sidebar.panel.cornerRadius,header:shown ? header.frame : nil,
+                        composer:composer.isHidden ? nil : composer.frame,palette:palette,
+                        light:scene.light,backing:backing)
         isHidden = !shown && sidebar.isHidden
     }
 
@@ -121,7 +130,7 @@ final class ChatBackdrop:NSView {
         }
         let dark=NSColor(rgb:0x182334)
         let color=light ? NSColor.white : (base.blended(withFraction:0.68,of:dark) ?? dark)
-        let alpha=min(0.90,max(0.24,(light ? 0.72 : 0.35)+adjustment))
+        let alpha=min(0.84,max(0.10,(light ? 0.40 : 0.19)+adjustment))
         let tint=color.withAlphaComponent(alpha)
         header.apply(head,radius:head.height/2,tint:tint)
         if let field {

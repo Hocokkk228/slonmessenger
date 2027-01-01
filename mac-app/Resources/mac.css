@@ -96,3 +96,46 @@ body.mac-slon #inpWrap .inp-row[data-mac-slot] #msgInp{
 }
 body.mac-slon #inpWrap .inp-row[data-mac-slot] #msgInp::placeholder{color:var(--text2);opacity:1;}
 body.mac-slon #replyBar[data-mac-slot] .rb-body b{color:var(--g-active);}
+/* Панель лежит на своём материале и в контактах, и в настройках.
+   Закрытые разделы не просвечивают под новым экраном. */
+body.mac-slon[data-mac-side] #sidebar:is(.sp-open,.arc-open,:has(> #contactsPanel.show)) >
+  :is(.sb-search,.sb-list,.sb-global,.sb-section-hdr,.sb-archive,.sb-folders,.sb-upd,.fab-wrap){
+  visibility:hidden!important;pointer-events:none!important;
+}
+body.mac-slon[data-mac-side] #sidebar :is(.sp-panel,.contacts-panel,.arc-panel,.sp-base:not([data-look-theme])){
+  background:transparent!important;
+}
+body.mac-slon[data-mac-side] #sidebar .sp-base.sp-behind{visibility:hidden;}
+/* Панель настроек сама заезжает поверх списка. Скрытая строка поиска
+   не должна ехать второй раз отдельно от лежащих под ней линз. */
+body.mac-slon[data-mac-side] #sidebar :is(.sb-search,.fab-wrap){
+  transform:none;transition-property:opacity;
+}
+body.mac-slon[data-mac-rail] #sidebar :is(#spPanel,#contactsPanel){
+  mask-image:linear-gradient(black calc(100% - 88px),transparent calc(100% - 72px));
+}
+body.mac-slon[data-mac-rail] #sidebar:has(> #sideDock[data-mac-nav]) #sbList:has(~ .fab-wrap #fabBtn[data-mac-slot]){
+  mask-image:radial-gradient(circle at calc(100% - 38px) calc(100% - 107px),transparent 26px,black 41px),
+    linear-gradient(black calc(100% - 90px),transparent calc(100% - 72px));
+  mask-composite:intersect;
+}
+html body.mac-slon #sidebar :is(#fabBtn,.sb-hamburger)[data-mac-slot]{transform:none!important;}
+body.mac-slon #hbMenu{
+  position:fixed;top:var(--mac-menu-y,84px);left:var(--mac-menu-x,28px);
+  width:244px;border-radius:20px;transform-origin:24px 0;
+  font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+}
+body.mac-slon[data-mac-side] #hbMenu{
+  --g-tint:calc(65% + var(--g-density,42%) * .26);
+  --text2:var(--mac-secondary);
+}
+body.mac-slon #hbMenu .hb-item{font:500 14px/18px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;}
+body.mac-slon #hbMenu .hb-flyout{top:auto;bottom:-6px;transform-origin:0 85%;}
+@media(max-height:625px){
+  body.mac-slon #hbMenu .hb-item{padding-block:6px;}
+  body.mac-slon #hbMenu .hb-sep{margin-block:3px;}
+}
+@media(max-height:555px){
+  body.mac-slon #hbMenu .hb-item{padding-block:4px;}
+  body.mac-slon #hbMenu .hb-profile-av{height:32px;width:32px;}
+}

@@ -1,5 +1,5 @@
-// Док находится над WebKit. Стекло чата, списка и поиска находится под
-// WebKit, поэтому системная линза не искажает текст и каретку.
+// Основные кнопки, док и линзы списка и чата находятся под WebKit.
+// Всплывающие меню перекрывают их так же, как и обычные элементы страницы.
 (() => {
   const host = window.webkit?.messageHandlers?.slonGlass;
   const id = k => document.getElementById(k);
@@ -14,6 +14,9 @@
   const pane=id('chatPane'),header=id('chatHdr'),list=id('msgs'),composer=id('inpWrap');
   const row=composer?.querySelector('.inp-row'),reply=id('replyBar'),input=id('msgInp');
   const barParts=new Set([header,row,reply]);
+  const menu=sidebar.querySelector('.sb-hamburger'),fab=id('fabBtn'),popup=id('hbMenu');
+  const backdrops='#hbBackdrop.show,#wizardBackdrop.show,#themeOvBackdrop.show,body:not(.rp-docked) #peerProfBackdrop.show,#pcLock.show';
+  const occluders=backdrops+',#chatCtxMenu.show,#hbMenu.show,#spMenu.show,.msg-menu-popup';
   const mainActions = ['chats','contacts','music','settings'];
   const modal = '#lgGate,#lgDoc,#updAsk,#bgAsk,#stView,#stEd,#pxKara,.slcf-wrap,.modal.show,#callScreen.show,#vrScreen.show,#gcScreen.show,.px-sheet-wrap,.msg-menu-popup';
   const reduced = matchMedia('(prefers-reduced-motion:reduce)');
@@ -24,7 +27,8 @@
   const slots = new MutationObserver(schedule);
 
   window.__slonMacSelect = key => {
-    if (document.querySelector(modal) || id('mmFp')) return;
+    if (document.querySelector(modal) || id('mmFp') || document.querySelector(occluders)) return;
+    if (fab?.classList.contains('open')) closeFabMenu();
     if (id('usernameOverlay')?.classList.contains('show')) {
       if ((key==='login'||key==='reg') && account?.offsetWidth &&
           !(key==='login'?id('authLogin'):id('authRegister')).offsetWidth) _authSwitch(key);
@@ -40,13 +44,25 @@
     schedule();
   };
   // Измеряем в координатах viewport. Здесь уже учтены zoom и масштаб сайта.
-  function measure(el,underlay=false) {
+  function measure(el) {
     if (!el || el.hidden) return null;
     const b = el.getBoundingClientRect();
     if (b.width<16 || b.height<16 || b.left<0 || b.top<0 || b.right>innerWidth || b.bottom>innerHeight) return null;
-    const hit = f => el.contains(document.elementFromPoint(b.x+b.width*f,b.y+b.height/2));
-    if (!underlay && (!hit(.5) || (b.width>135 && (!hit(.1) || !hit(.9))))) return null;
     return {x:b.x,y:b.y,w:b.width,h:b.height};
+  }
+  // Прозрачные подложки перехватывают мышь, но не меняют геометрию
+  // и не переключают отрисовку обратно на HTML.
+  function canClick(el,b) {
+    const hit=f=>el.contains(document.elementFromPoint(b.x+b.w*f,b.y+b.h/2));
+    return hit(.5) && (b.w<=135 || (hit(.1) && hit(.9)));
+  }
+  function positionMenu() {
+    if (!menu || !popup?.classList.contains('show')) return;
+    const b=menu.getBoundingClientRect();
+    const px=v=>Math.round(v*2)/2+'px';
+    const x=px(b.left),y=px(b.bottom+9);
+    if (popup.style.getPropertyValue('--mac-menu-x')!==x) popup.style.setProperty('--mac-menu-x',x);
+    if (popup.style.getPropertyValue('--mac-menu-y')!==y) popup.style.setProperty('--mac-menu-y',y);
   }
   // В этом холсте лишь один пиксель краски. WebKit сам разрешает
   // color-mix() пользовательских тем в sRGB. Никаких данных из чата.
@@ -83,6 +99,7 @@
   function activate(next,chat=null,side=null) {
     if (!chat) for (const el of barParts) next.delete(el);
     if (!side) {next.delete(sidebar);next.delete(searchWrap);}
+    body.toggleAttribute('data-mac-rail',!!side && next.has(id('sideDock')));
     body.toggleAttribute('data-mac-side',!!side);
     body.toggleAttribute('data-mac-chat',!!chat);
     if (chat && body.dataset.theme==='liketg') {
@@ -112,7 +129,10 @@
     frame=0;
     const login = id('usernameOverlay').classList.contains('show');
     const splash = id('splash'), player = id('mmFp');
-    const blocked = (splash && !splash.classList.contains('hide') && splash.offsetWidth) || document.querySelector(modal);
+    const starting=splash && !splash.classList.contains('hide') && splash.offsetWidth;
+    const blocked=!!(starting || document.querySelector(modal));
+    const shield=blocked || !!document.querySelector(occluders);
+    positionMenu();
     const pop = id('spPanel')?.classList.contains('open');
     const top = pop && typeof _spTopPage==='function' && _spTopPage();
     const light = !login && !player && ['light','liketg','arctic','barbie'].includes(body.dataset.theme);
@@ -125,16 +145,16 @@
     if (underlay) {
       if (notice) targets.add(notice);
       if (searchWrap) targets.add(searchWrap);
-      const box=measure(sidebar,true);
+      const box=measure(sidebar);
       if (box && sidebar.offsetWidth) {
         const radius=(parseFloat(getComputedStyle(sidebar).borderTopLeftRadius)||0)*box.w/sidebar.offsetWidth;
         // При выезде архива и настроек поле движется с веб-панелью.
         // До остановки оставляем штатный фон. Геометрию текста не читаем.
         const visible=!pop && !sidebar.matches('.sp-open,.arc-open,.contact-share-open,.contact-share-closing') &&
           !id('contactsPanel')?.classList.contains('show') && !id('arcPanel')?.classList.contains('open');
-        const field=visible ? measure(searchWrap,true) : null;
+        const field=visible ? measure(searchWrap) : null;
         const aligned=field && field.x>=box.x && field.x+field.w<=box.x+box.w &&
-          !searchWrap.parentElement.getAnimations().some(a=>a.playState==='running');
+          !searchWrap.parentElement.getAnimations().some(a=>a.playState==='running' && a.transitionProperty==='transform');
         side={box,radius,search:aligned?field:null,focus:!!aligned && document.activeElement===search};
         next.set(sidebar,'sidebar');
         if (aligned) next.set(searchWrap,'search');
@@ -142,7 +162,7 @@
     }
     if (underlay && pane && header && row && list && !list.classList.contains('look-chat')) {
       for (const el of [pane,header,list,composer,row]) targets.add(el);
-      const area=measure(list,true),head=measure(header,true),field=measure(composer,true);
+      const area=measure(list),head=measure(header),field=measure(composer);
       if (area && head) {
         chat={area,head,field,focus:document.activeElement===input};
         next.set(header,'header');
@@ -157,7 +177,7 @@
       targets.add(el);
       const b=measure(el);
       if (!b || !selected || b.w<172 || b.w>680 || b.h<30 || b.h>100) return;
-      dock={box:b,kind,selected};
+      dock={box:b,kind,selected,interactive:!shield && canClick(el,b)};
       next.set(el,'dock');
     }
     function button(el,role,on=false) {
@@ -165,7 +185,7 @@
       targets.add(el);
       const b=measure(el);
       if (!b) return;
-      const item={role,box:b,on};
+      const item={role,box:b,on,covered:shield || !canClick(el,b)};
       if (role==='playback') {
         item.centers=[...el.children].map(child=>{
           const r=child.getBoundingClientRect();
@@ -178,7 +198,7 @@
       buttons.push(item);
       next.set(el,role);
     }
-    if (!blocked) {
+    if (!starting) {
       if (login) {
         nav(account,'account',id('authLogin')?.offsetWidth?'login':'reg');
       } else if (player) {
@@ -199,9 +219,10 @@
         } else if (!top && !id('arcPanel')?.classList.contains('open')) {
           const main = id('sideDock');
           nav(main,'main',main?.dataset.current);
-          if (!pop && !id('contactsPanel')?.classList.contains('show')) {
-            button(sidebar.querySelector('.sb-hamburger'),'menu');
-            if (!id('fabBtn')?.classList.contains('open')) button(id('fabBtn'),'compose');
+          if (!pop && !sidebar.matches('.contact-share-open,.contact-share-closing') &&
+              !id('contactsPanel')?.classList.contains('show') && (!side || side.search)) {
+            button(menu,'menu');
+            button(fab,'compose',!!fab?.classList.contains('open'));
           }
         }
       }
@@ -228,12 +249,13 @@
     },()=>{ if (request===generation) activate(new Map()); });
   }
   for (const el of [document.documentElement,body,auth,sidebar,...['spPanel','contactsPanel','arcPanel','splash','usernameOverlay',
-    'authTabs','hbMenu','fabBtn','fabMenu','callScreen','vrScreen','gcScreen','modal'].map(id),...auth.querySelectorAll('.auth-sec')]) {
+    'authTabs','hbMenu','hbBackdrop','hbFlyout','spMenu','wizardBackdrop','wizardOverlay','themeOvBackdrop',
+    'themeOvOverlay','peerProfBackdrop','peerProfOverlay','chatCtxMenu','pcLock','fabBtn','fabMenu','callScreen','vrScreen','gcScreen','modal'].map(id),...auth.querySelectorAll('.auth-sec')]) {
     if (el) state.observe(el,{attributes:true,attributeFilter:['class','lang','data-theme','data-skin','style','hidden'],childList:true});
   }
   for (const event of ['transitionend','animationend','transitioncancel']) {
     document.addEventListener(event,e=>{
-      if (e.target.matches?.('.auth-sec,.sp-page,.sp-panel,.mx-nav,.sidebar,.sb-search,.sb-upd,.arc-panel,.contacts-panel,.modal,.splash,.mm-fp,.fp-cap,.fab-btn,.sb-hamburger')) schedule();
+      if (e.target.matches?.('.auth-sec,.sp-page,.sp-panel,.mx-nav,.sidebar,.sb-search,.sb-upd,.arc-panel,.contacts-panel,.modal,.splash,.mm-fp,.fp-cap,.fab-wrap,.fab-btn,.sb-hamburger')) schedule();
     },true);
   }
   // WebKit останавливает кадры перекрытого окна. После изменения размера
