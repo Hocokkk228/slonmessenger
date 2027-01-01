@@ -20,6 +20,11 @@ res="$app/Contents/Resources"
 mkdir -p "$res" "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/"
 cp Resources/* "$res/"
+mkdir -p "$res/Wallpapers"
+for file in ../img/styles/*.webp; do
+  case "$file" in *-frame.webp|*-sm.webp) continue;; esac
+  cp "$file" "$res/Wallpapers/"
+done
 if [[ "$mode" == test ]]; then
   plutil -replace CFBundleIdentifier -string net.slonmessenger.mac.offline "$app/Contents/Info.plist"
   cp Tests/*.js "$res/"

@@ -32,6 +32,7 @@ struct GlassScene: Decodable {
     let light, english, motion, glass: Bool
     let buttons: [Button]
     let dock: Dock?
+    let chat: Chat?
 }
 
 // Материал и все пиктограммы кнопки рисует AppKit. Исходная кнопка в
@@ -93,6 +94,7 @@ final class GlassButton: NSGlassEffectView {
 final class GlassOverlay: NSView {
     private(set) var buttons = [GlassScene.Role:GlassButton]()
     let dock = GlassDock()
+    let backdrop = ChatBackdrop(frame:.zero)
     private(set) var current: GlassScene?
     private var waitingForResize = false
 
@@ -108,6 +110,7 @@ final class GlassOverlay: NSView {
     }
     func clear() {
         current = nil
+        backdrop.isHidden = true
         for button in buttons.values { button.removeFromSuperview() }
         buttons.removeAll()
         dock.dismiss()
@@ -156,6 +159,8 @@ final class GlassOverlay: NSView {
         defer { CATransaction.commit() }
         let name: NSAppearance.Name = scene.light ? .aqua : .darkAqua
         if appearance?.name != name { appearance = NSAppearance(named:name) }
+        backdrop.frame = bounds
+        backdrop.update(scene,scale:scale,backing:backing)
         for id in buttons.keys where layout[id] == nil { buttons.removeValue(forKey:id)?.removeFromSuperview() }
         for button in scene.buttons {
             if buttons[button.role] == nil {

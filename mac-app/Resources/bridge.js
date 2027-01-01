@@ -1,5 +1,5 @@
-// Ровно один отрисовщик на элемент. WebKit отвечает за текст и поля,
-// AppKit забирает целые кнопки и панели без наложения оптики на содержимое.
+// Док находится над WebKit. Материал шапки и поля ввода находится под
+// WebKit, поэтому нативная линза никогда не искажает текст и каретку.
 (() => {
   const host = window.webkit?.messageHandlers?.slonGlass;
   const id = k => document.getElementById(k);
@@ -10,6 +10,9 @@
   document.head.appendChild(style);
   body.classList.add('mac-slon');
   const account = id('authTabs');
+  const pane=id('chatPane'),header=id('chatHdr'),list=id('msgs'),composer=id('inpWrap');
+  const row=composer?.querySelector('.inp-row'),reply=id('replyBar'),input=id('msgInp');
+  const barParts=new Set([header,row,reply]);
   const mainActions = ['chats','contacts','music','settings'];
   const modal = '#lgGate,#lgDoc,#updAsk,#bgAsk,#stView,#stEd,#pxKara,.slcf-wrap,.modal.show,#callScreen.show,#vrScreen.show,#gcScreen.show,.px-sheet-wrap,.msg-menu-popup';
   const reduced = matchMedia('(prefers-reduced-motion:reduce)');
@@ -36,13 +39,37 @@
     schedule();
   };
   // Измеряем в координатах viewport. Здесь уже учтены zoom и масштаб сайта.
-  function measure(el) {
+  function measure(el,underlay=false) {
     if (!el || el.hidden) return null;
     const b = el.getBoundingClientRect();
     if (b.width<16 || b.height<16 || b.left<0 || b.top<0 || b.right>innerWidth || b.bottom>innerHeight) return null;
     const hit = f => el.contains(document.elementFromPoint(b.x+b.width*f,b.y+b.height/2));
-    if (!hit(.5) || (b.width>135 && (!hit(.1) || !hit(.9)))) return null;
+    if (!underlay && (!hit(.5) || (b.width>135 && (!hit(.1) || !hit(.9))))) return null;
     return {x:b.x,y:b.y,w:b.width,h:b.height};
+  }
+  // В этом холсте лишь один пиксель краски. WebKit сам разрешает
+  // color-mix() пользовательских тем в sRGB. Никаких данных из чата.
+  let paletteKey='',palette;
+  function colors() {
+    const style=getComputedStyle(body);
+    const base=body.dataset.theme==='liketg'?'#98bd8a':style.getPropertyValue('--bg1');
+    const accent=style.getPropertyValue('--accent');
+    const key=base+'|'+accent;
+    if (key!==paletteKey) {
+      const swatch=document.createElement('canvas');
+      swatch.width=swatch.height=1;
+      const ctx=swatch.getContext('2d');
+      function rgb(value) {
+        ctx.fillStyle=value;
+        ctx.fillRect(0,0,1,1);
+        const [r,g,b]=ctx.getImageData(0,0,1,1).data;
+        return r*65536+g*256+b;
+      }
+      palette={base:rgb(base),accent:rgb(accent)};
+      paletteKey=key;
+    }
+    const density=parseFloat(style.getPropertyValue('--g-density'));
+    return {...palette,density:Number.isFinite(density)?density:42};
   }
   function restore(el) {
     el.removeAttribute('data-mac-slot');
@@ -52,7 +79,16 @@
       el.querySelectorAll('button').forEach(b=>b.removeAttribute('tabindex'));
     }
   }
-  function activate(next) {
+  function activate(next,chat=null) {
+    if (!chat) for (const el of barParts) next.delete(el);
+    body.toggleAttribute('data-mac-chat',!!chat);
+    if (chat && body.dataset.theme==='liketg' && !chat.paper) {
+      body.style.setProperty('--pattern-from',Math.ceil(chat.head.y+chat.head.h)+'px');
+      body.style.setProperty('--pattern-to',Math.floor(chat.field?.y??innerHeight)+'px');
+    } else if (body.style.getPropertyValue('--pattern-from')) {
+      body.style.removeProperty('--pattern-from');
+      body.style.removeProperty('--pattern-to');
+    }
     for (const el of active.keys()) if (!next.has(el)) restore(el);
     for (const [el,kind] of next) if (!active.has(el)) {
       el.dataset.macSlot = kind;
@@ -74,11 +110,25 @@
     const blocked = (splash && !splash.classList.contains('hide') && splash.offsetWidth) || document.querySelector(modal);
     const pop = id('spPanel')?.classList.contains('open');
     const top = pop && typeof _spTopPage==='function' && _spTopPage();
-    const light = !login && !player && ['light','liketg','arctic'].includes(body.dataset.theme);
+    const light = !login && !player && ['light','liketg','arctic','barbie'].includes(body.dataset.theme);
     const glass = !body.matches('.glass-off,.perf-noblur,.glass-lo') && !opaque.matches;
     const motion = !body.matches('.perf-noanim') && !reduced.matches;
     const buttons = [], next = new Map(), targets = new Set([sidebar,auth]);
-    let dock = null;
+    let dock = null,chat = null;
+    if (glass && !login && !player && innerWidth>640 && pane && header && row && list &&
+        !sidebar.classList.contains('mx-fullscreen-active')) {
+      for (const el of [pane,header,list,composer,row]) targets.add(el);
+      const area=measure(list,true),head=measure(header,true),field=measure(composer,true);
+      if (area && head) {
+        const paper=list.classList.contains('look-chat')?list.dataset.chatLook:'';
+        chat={area,head,field,paper:paper||'',...colors(),focus:document.activeElement===input};
+        next.set(header,'header');
+        if (field) {
+          next.set(row,'composer');
+          if (reply) next.set(reply,'reply');
+        }
+      }
+    }
     function nav(el,kind,selected) {
       if (!el) return;
       targets.add(el);
@@ -138,24 +188,24 @@
     if (targets.size!==watching.size || [...targets].some(el=>!watching.has(el))) {
       resize.disconnect();slots.disconnect();
       for (const el of targets) {
-        resize.observe(el);
-        slots.observe(el,{attributes:true,attributeFilter:['class','hidden','data-current','data-pl']});
+        resize.observe(el,{box:'border-box'});
+        slots.observe(el,{attributes:true,attributeFilter:['class','hidden','data-current','data-pl','data-chat-look']});
       }
       watching=targets;
     }
-    const scene={width:innerWidth,height:innerHeight,light,english:document.documentElement.lang==='en',motion,glass,buttons,dock};
+    const scene={width:innerWidth,height:innerHeight,light,english:document.documentElement.lang==='en',motion,glass,buttons,dock,chat};
     const json=JSON.stringify(scene);
     if (json===last && next.size===active.size && [...next.keys()].every(el=>active.has(el))) return;
     last=json;
     const request=++generation;
     host.postMessage(scene).then(accepted=>{
       if (request!==generation) return;
-      activate(accepted ? next : new Map());
+      activate(accepted ? next : new Map(),accepted===true?chat:null);
     },()=>{ if (request===generation) activate(new Map()); });
   }
   for (const el of [document.documentElement,body,auth,sidebar,...['spPanel','contactsPanel','arcPanel','splash','usernameOverlay',
     'authTabs','hbMenu','fabBtn','fabMenu','callScreen','vrScreen','gcScreen','modal'].map(id),...auth.querySelectorAll('.auth-sec')]) {
-    if (el) state.observe(el,{attributes:true,attributeFilter:['class','lang','data-theme','style','hidden'],childList:true});
+    if (el) state.observe(el,{attributes:true,attributeFilter:['class','lang','data-theme','data-skin','style','hidden'],childList:true});
   }
   for (const event of ['transitionend','animationend','transitioncancel']) {
     document.addEventListener(event,e=>{
@@ -170,6 +220,8 @@
     paint();
   };
   addEventListener('resize',schedule);
+  input?.addEventListener('focus',schedule);
+  input?.addEventListener('blur',schedule);
   addEventListener('pageshow',window.__slonMacRefresh);
   document.addEventListener('visibilitychange',()=>{
     if (!document.hidden) window.__slonMacRefresh();

@@ -16,3 +16,60 @@ body.mac-slon #mxBody:has(+ .mx-nav[data-mac-nav]){
   mask-image:linear-gradient(black calc(100% - var(--nav-space) - 18px),transparent calc(100% - var(--nav-space)));
 }
 body.mac-slon .mx-fullscreen-active #mxBody:has(+ .mx-nav[data-mac-nav]){--nav-space:94px;}
+/* Подложка с обоями и двумя NSGlassEffectView занимает ровно ту же
+   область, что и веб-страница. Над ней остаются исходные кнопки,
+   оформление имени, поле ввода, выделение и контекстные меню. */
+body.mac-slon[data-mac-chat]{
+  background-color:transparent!important;
+  transition-property:color;
+  --mac-ink:#f3f7fc;--mac-secondary:#d9e2ed;
+  --mac-status:color-mix(in srgb,var(--accent) 38%,#f6faff);
+  --mac-listening:#89efb2;
+}
+body.mac-slon[data-mac-chat]:is([data-theme=light],[data-theme=liketg],[data-theme=arctic],[data-theme=barbie]){
+  --mac-ink:#131a23;--mac-secondary:#29313d;
+  --mac-status:color-mix(in srgb,var(--accent) 28%,#0b1320);
+  --mac-listening:#053e26;
+}
+body.mac-slon[data-mac-chat][data-theme="liketg"]{background-size:0 0!important;}
+body.mac-slon[data-mac-chat][data-theme="liketg"]:not(:has(#msgs.look-chat))::before{
+  content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background-image:inherit;background-size:260px 260px,cover,cover,cover,cover;
+  mask-image:linear-gradient(transparent var(--pattern-from),black calc(var(--pattern-from) + 40px),
+    black calc(var(--pattern-to) - 40px),transparent var(--pattern-to));
+}
+body.mac-slon[data-mac-chat] #chatPane,
+body.mac-slon[data-mac-chat] #chatPane #msgs.look-chat{
+  background:transparent!important;
+}
+body.mac-slon[data-mac-chat] #chatPane #msgs{
+  padding-top:calc(var(--glass-stop) + 10px)!important;
+  mask-image:linear-gradient(transparent var(--glass-stop),
+    black calc(var(--glass-stop) + 10px),black calc(100% - var(--inp-h,52px) - 29px),
+    transparent calc(100% - var(--inp-h,52px) - 20px));
+}
+body.mac-slon[data-mac-chat] #chatPane:not(:has(#typing.show)) #msgs{
+  padding-bottom:calc(var(--inp-h,52px) + 29px)!important;
+}
+html body.mac-slon #chatPane :is(#chatHdr,#inpWrap .inp-row,#replyBar)[data-mac-slot]{
+  background:none!important;box-shadow:none!important;border-color:transparent!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  --text1:var(--mac-ink);--text2:var(--mac-secondary);
+  --g-active:var(--mac-status);
+}
+html body.mac-slon #chatPane :is(#chatHdr,#inpWrap .inp-row,#replyBar)[data-mac-slot]::before,
+html body.mac-slon #chatPane :is(#chatHdr,#inpWrap .inp-row,#replyBar)[data-mac-slot]::after{content:none!important;}
+body.mac-slon #chatHdr[data-mac-slot] .ch-info{min-width:0;overflow:hidden;}
+body.mac-slon #chatHdr[data-mac-slot] .ch-name{font-weight:600;line-height:20px;color:var(--text1);}
+body.mac-slon #chatHdr[data-mac-slot] .ch-status{
+  min-width:0;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;
+  font-size:13px;line-height:16px;margin-top:1px;
+}
+body.mac-slon #chatHdr[data-mac-slot] .ch-status:not(.is-np){display:block;}
+body.mac-slon #chatHdr[data-mac-slot] .np-st{color:var(--mac-listening);}
+body.mac-slon #inpWrap .inp-row[data-mac-slot] #msgInp{
+  min-width:0;caret-color:var(--g-active);color:var(--text1);
+  font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+}
+body.mac-slon #inpWrap .inp-row[data-mac-slot] #msgInp::placeholder{color:var(--text2);opacity:1;}
+body.mac-slon #replyBar[data-mac-slot] .rb-body b{color:var(--g-active);}

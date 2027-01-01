@@ -55,9 +55,14 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         window.appearance = NSAppearance(named:.darkAqua)
         let root = NSView(frame:rect)
         window.contentView = root
-        web = WKWebView(frame:root.bounds,configuration:config)
+        let page = SLONWebView(frame:root.bounds,configuration:config)
+        web = page
         web.autoresizingMask = [.width,.height]
-        web.underPageBackgroundColor = window.backgroundColor
+        overlay.backdrop.available = page.allowUnderlay()
+        if !overlay.backdrop.available { web.underPageBackgroundColor = window.backgroundColor }
+        overlay.backdrop.frame=root.bounds
+        overlay.backdrop.autoresizingMask=[.width,.height]
+        root.addSubview(overlay.backdrop)
         web.allowsBackForwardNavigationGestures = false
         web.uiDelegate = self
         web.navigationDelegate = self
@@ -91,6 +96,7 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         let theme: NSAppearance.Name = scene.light ? .aqua : .darkAqua
         if window.appearance?.name != theme { window.appearance = NSAppearance(named:theme) }
         guard overlay.present(scene) else { overlay.clear(); return (false,nil) }
+        if scene.chat != nil && overlay.backdrop.isHidden { return ("webChat",nil) }
         return (true,nil)
     }
 

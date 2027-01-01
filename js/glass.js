@@ -137,7 +137,9 @@
       if(el)changes.observe(el,{attributes:true,attributeFilter:['class','data-chat-look','style']});
     }
     const layout=new ResizeObserver(project);
-    for(const el of [$('msgs'),$('usernameOverlay'),$('authCard')])if(el)layout.observe(el);
+    // Обои растянуты на весь прямоугольник. При вводе меняется лишь
+    // padding ленты, его нельзя повторно измерять внутри ResizeObserver.
+    for(const el of [$('msgs'),$('usernameOverlay'),$('authCard')])if(el)layout.observe(el,{box:'border-box'});
     $('usernameOverlay')?.addEventListener('scroll',project,{passive:true});
     for(const type of ['transitionend','animationend'])document.addEventListener(type,e=>{
       if(e.target.matches?.('.chat,.sidebar,.auth-sec,.username-card,.username-overlay'))project();
