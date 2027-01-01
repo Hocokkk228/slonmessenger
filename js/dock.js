@@ -21,10 +21,17 @@
     main:[['chats','Чаты'],['contacts','Контакты'],['music','Музыка'],['settings','Настройки']],
     music:[['home','Главная'],['search','Поиск'],['lib','Медиатека']]
   };
+  // Всплывающие панели перехватывают ввод. Открытая справа карточка
+  // собеседника на широком экране оставляет левую панель доступной.
+  const shields=['hbBackdrop','wizardBackdrop','themeOvBackdrop','peerProfBackdrop','modal','photoView'];
+  function covered(){
+    return shields.some(id=>(id!=='peerProfBackdrop'||!document.body.classList.contains('rp-docked'))
+      &&document.getElementById(id)?.classList.contains('show'));
+  }
   let side=null,dock=null,page='main',active='chats';
   // На большом экране та же навигация остаётся внутри боковой панели.
   // При открытии медиатеки её место занимает собственный док музыки.
-  function sideSync(){
+  function sideSync(blocked){
     if(!side){
       side=document.createElement('nav');
       side.id='sideDock';side.className='side-dock';side.setAttribute('aria-label','Разделы');
@@ -34,6 +41,7 @@
     }
     const st=state();
     const key=st?.p==='main'&&!document.getElementById('arcPanel')?.classList.contains('open')?st.k:'';
+    if(side.inert!==blocked)side.inert=blocked;
     if(side.hidden!==!key)side.hidden=!key;
     if(side.dataset.current===key)return;
     side.dataset.current=key;
@@ -75,6 +83,7 @@
     dock.querySelectorAll('.sdock-page').forEach(el=>{el.inert=el.dataset.p!==p;});
   }
   window._dockTap=function(p,k){
+    if(covered())return;
     if(p==='main')_tabGo(k);
     else _mxTab(k);
     // Панель и линза должны начать двигаться в одном кадре.
@@ -104,11 +113,16 @@
   let lastAvatar=null;
   function sync(){
     frame=0;
-    if(!mob()){if(dock)dock.classList.add('off');sideSync();return;}
+    const blocked=covered();
+    if(!mob()){if(dock)dock.classList.add('off');sideSync(blocked);return;}
     if(!dock)build();
     const st=state();
     dock.classList.toggle('off',!st);
-    dock.inert=!st;
+    const inert=!st||blocked;
+    if(dock.inert!==inert)dock.inert=inert;
+    const mini=document.getElementById('mmMini');
+    if(mini&&mini.inert!==inert)mini.inert=inert;
+    if(blocked&&gesture)finish(null);
     if(!st){if(gesture)finish(null);return;}
     if(gesture&&(page!==st.p||active!==st.k))finish(null);
     setPage(st.p);active=st.k;
@@ -132,14 +146,14 @@
   }
   // Наблюдаем только за корнями экранов. Изменения текста и таймера песни сюда не попадают.
   const screens=new MutationObserver(schedule);
-  for(const id of ['sidebar','usernameOverlay','callScreen','contactsPanel','spPanel','arcPanel']){
+  for(const id of ['sidebar','usernameOverlay','callScreen','contactsPanel','spPanel','arcPanel',...shields]){
     const el=document.getElementById(id);
     if(el)screens.observe(el,{attributes:true,attributeFilter:['class'],childList:id==='spPanel'});
   }
   const overlays=new Set(['mmFp','pxKara','stEd','stView','lgGate','updAsk','lgDoc','bgAsk']);
   new MutationObserver(records=>{
     for(const r of records)for(const nodes of [r.addedNodes,r.removedNodes]){
-      for(const node of nodes)if(overlays.has(node.id)){schedule();return;}
+      for(const node of nodes)if(node.id==='mmMini'||overlays.has(node.id)){schedule();return;}
     }
   }).observe(document.body,{childList:true});
   const badges=new MutationObserver(records=>{
@@ -154,6 +168,7 @@
   for(const el of [list,archive])if(el)badges.observe(el,{childList:true,subtree:true});
   window._dockSync=schedule;
   matchMedia('(max-width:640px)').addEventListener('change',schedule);
+  matchMedia('(min-width:1100px)').addEventListener('change',schedule);
   document.addEventListener('visibilitychange',schedule);
   document.addEventListener('DOMContentLoaded',schedule);
   schedule();

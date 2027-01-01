@@ -99,7 +99,7 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
         let backdrop=overlay.backdrop
         let paint=NSColor(rgb:backdrop.isHidden ? 0x0d1420 : (scene.palette?.base ?? 0x0d1420))
         if window.backgroundColor != paint { window.backgroundColor=paint }
-        return (["chat": backdrop.chatVisible, "sidebar": backdrop.sidebarVisible],nil)
+        return (["chat": backdrop.chatVisible, "sidebar": backdrop.sidebarVisible, "music": backdrop.musicVisible],nil)
     }
 
     func invoke(_ action:String) {

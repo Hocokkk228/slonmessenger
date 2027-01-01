@@ -48,6 +48,10 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
         let edge=ProcessInfo.processInfo.environment["SLON_TEST_EDGE"]=="1"
         if edge,let screen=app.window.screen {
             app.window.ignoresMouseEvents=true
+            // Полноэкранное приложение занимает отдельный рабочий стол.
+            // Иначе даже видимый край остаётся на предыдущем рабочем столе.
+            app.window.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary]
+            app.window.level = .floating
             app.window.setFrameOrigin(NSPoint(x:screen.frame.maxX-2,y:screen.visibleFrame.minY))
             app.window.orderFrontRegardless()
         }
@@ -162,6 +166,18 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                 let point=NSPoint(x:before.midX,y:before.midY)
                 await js(open+";void 0")
                 await wait(450)
+                if docked && open.hasPrefix("showPeerProfile") {
+                    await wait(230)
+                    shot("profile")
+                    check(await js("""
+                        ['#peerProfMoreBtn','#peerProfActions button:nth-child(1)',
+                         '#peerProfActions button:nth-child(2)','#peerProfActions button:nth-child(3)',
+                         '#peerProfActions button:nth-child(4)'].every(query=>{
+                           const b=document.querySelector(query),r=b.getBoundingClientRect();
+                           return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                        })
+                        """)=="1","кнопки в закреплённом профиле доступны")
+                }
                 let webHidden=await js("""
                     (()=>{const el=document.querySelector('\(selector)');
                       return !!el && el.dataset.macSlot==='dock' && getComputedStyle(el).opacity==='0';
@@ -207,8 +223,12 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             await js("""
                 $('usernameOverlay').classList.remove('show');
                 _mmUserLoaded=myUsername; _mm.loaded=true; _mmCloudAt=Date.now();
-                _apiToken=()=>'';
                 _mmFamLoad=async()=>{};
+                // Встроенные данные и открытое тестовое соединение без сетевого трафика.
+                const offlineApi=api;
+                api=(uri,...args)=>uri.startsWith('/wall?')?Promise.resolve({who:'me',more:false,posts:[]}):offlineApi(uri,...args);
+                _hubUser=_hubStarted=myUsername;_hubWs={readyState:1,send(){}};_hubUp=true;
+                _apiToken=()=>true;
                 peerAvFrames.peer1='|||souls';updateSbName('peer1');
                 $('chatHdr').hidden=true;$('chatHdr').style.display='none';void 0
                 """)
@@ -472,17 +492,73 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
                     button.getBoundingClientRect().bottom<=nav.getBoundingClientRect().top;
                 })()
                 """)=="1","кнопку добавления треков можно прокрутить выше дока")
+            let musicDemo=try! String(contentsOf:Self.root.appendingPathComponent("tests/fixtures/music-page.js"),encoding:.utf8)
+            await js(musicDemo)
             await js("""
-                _mm.list=[{id:'demo',local:true,artist:'SLON',title:'Стекло'}];
-                _islTr={..._mm.list[0],mm:'demo',cover:'icons/icon-192.png'};
-                _fpOpen(); void 0
+                _hubUser=_hubStarted=myUsername;_hubWs={readyState:1,send(){}};_hubUp=true;
+                _apiToken=()=>true;updateReconBanner();
+                $('pinnedBar').classList.remove('show');$('reconBanner').classList.remove('show');
+                _fpOpen();void 0
                 """)
-            await wait(800)
+            await wait(850)
             shot("player")
-            check(background.isHidden,"в плеере нет линз чата")
-            check(dock.isHidden && overlay.buttons.count>=2,"плеер без дока")
-            await js("_fpClose();_mxToggleFullscreen(false);_tabGo('chats');void 0")
-            await wait(670)
+            check(!background.musicVisible && !background.chatVisible && !background.sidebarVisible,
+                  "плеер без линзы под кнопками")
+            check(dock.isHidden && overlay.buttons.count==2,"плеер без дока и дублирующих кнопок")
+            check(await js("""
+                !document.querySelector('.fp-deck[data-mac-slot]') &&
+                getComputedStyle($('fpBg')).clipPath==='none' &&
+                getComputedStyle(document.querySelector('.fp-deck')).backgroundImage==='none' &&
+                getComputedStyle(document.querySelector('.fp-deck')).opacity==='1' &&
+                getComputedStyle($('fpPP')).color==='rgb(7, 19, 37)' &&
+                $('fpPP').checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
+                [...document.querySelectorAll('.fp-deck button,#fpR')].every(b=>{
+                    const r=b.getBoundingClientRect();
+                    return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+                })
+                """)=="1","кнопки и перемотка доступны")
+            check(await js("""
+                getComputedStyle($('fpPP')).backgroundImage==='none' &&
+                getComputedStyle($('fpPP')).boxShadow==='none' &&
+                $('mmFp').style.getPropertyValue('--play-fill').startsWith('hsl(')
+                """)=="1","однотонная кнопка под цвет обложки")
+            await js("$('fpPP').click();void 0")
+            await wait(320)
+            shot("player-paused")
+            check(await js("""
+                _pxAudio.paused && $('fpPP').dataset.pl==='false' &&
+                $('fpPP').getAttribute('aria-label')==='Играть' && $('fpPP').querySelector('path')!==null
+                """)=="1" && !background.musicVisible,"пауза на месте с видимой кнопкой воспроизведения")
+            await js("$('fpPP').click();_fpClose();_mxToggleFullscreen(false);_tabGo('chats');void 0")
+            await wait(740)
+            shot("island")
+            check(background.musicVisible && background.chatVisible && background.sidebarVisible &&
+                  background.music.frame.minY>=background.header.frame.maxY,"островок над шапкой")
+            await js("$('slIsl').click();void 0")
+            await wait(510)
+            shot("island-open")
+            check(background.music.frame.height>150 && background.musicVisible &&
+                  background.music.frame.intersects(background.header.frame),"увеличилась линза островка")
+            check(await js("""
+                (()=>{
+                    const bar=$('slIsl'),bb=bar.getBoundingClientRect(),button=bar.querySelector('.isl-pp'),r=$('islR');
+                    const color=getComputedStyle(button).color;
+                    button.click();
+                    return bar.dataset.macSlot==='island' && getComputedStyle(bar).backgroundImage==='none' &&
+                      getComputedStyle(document.querySelector('.app')).clipPath.startsWith('path(') &&
+                      color==='rgb(255, 255, 255)' && $('islR')===r && button===bar.querySelector('.isl-pp') &&
+                      _pxAudio.paused && button.getAttribute('aria-label')==='Играть';
+                })()
+                """)=="1","белые пиктограммы островка, пауза сохраняет ползунок")
+            await wait(320)
+            shot("island-paused")
+            await js("_islCollapse();$('slIsl').click();_islCollapse();void 0")
+            await wait(420)
+            check(background.musicVisible && background.music.frame.height<50 && background.header.layer?.mask==nil,
+                  "быстрое повторное раскрытие не оставляет вырез в шапке")
+            await js("_islClose();_pxAudio=null;_pxAudioId='';_apiToken=()=>'';_hubWs=null;_hubUp=false;void 0")
+            await wait(410)
+            check(!background.musicVisible && background.chatVisible,"после остановки нет следов островка")
             app.window.setContentSize(NSSize(width:835,height:568))
             await wait(520)
             shot("small")

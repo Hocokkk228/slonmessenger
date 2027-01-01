@@ -17,7 +17,7 @@ const shot = async (page, name) => {
 };
 async function setup(browser) {
   const ctx = await browser.newContext({
-    viewport:{width, height:844}, deviceScaleFactor: mobile ? 2 : 1,
+    viewport:{width, height:Number(process.env.HEIGHT||844)}, deviceScaleFactor: mobile ? 2 : 1,
     isMobile:mobile, hasTouch:mobile, serviceWorkers:'block'
   });
   await ctx.routeWebSocket('**/*', ws => ws.close());
@@ -434,7 +434,10 @@ async function profile(page){
     : await chromium.launch({channel:process.env.PW_CHANNEL==='bundled'?undefined:'chrome',headless:true});
   try{
     const {page,errors}=await setup(browser);
-    if(process.env.GLASS_CHECK)await require('./ui-glass.cjs')(page,{shot,mobile});
+    if(process.env.DOCK_MENU)await require('./ui-dock-menu.cjs')(page,{shot,mobile});
+    else if(process.env.TYPING)await require('./ui-typing.cjs')(page,{shot,mobile});
+    else if(process.env.MUSIC_GLASS)await require('./ui-music-glass.cjs')(page,{shot,mobile});
+    else if(process.env.GLASS_CHECK)await require('./ui-glass.cjs')(page,{shot,mobile});
     else if(process.env.LOOKS)await require('./ui-looks.cjs')(page,{shot,width});
     else if(process.env.NAV_CHECK)await require('./ui-navigation.cjs')(page);
     else if(process.env.TRANSITIONS)await require('./ui-transitions.cjs')(page);

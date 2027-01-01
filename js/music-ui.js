@@ -8,14 +8,14 @@ const _MX_ICO={
   search:'<svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>',
   lib:'<svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>',
   heart:'<svg viewBox="0 0 24 24"><path d="M12 21.35 10.55 20C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54z"/></svg>',
-  heartO:'<svg viewBox="0 0 24 24"><path d="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></svg>',
+  heartO:_mmLineIcon('M12 20.7S2.8 15 2.8 8.82a5.13 5.13 0 0 1 9.2-3.1 5.13 5.13 0 0 1 9.2 3.1C21.2 15 12 20.7 12 20.7Z'),
   dl:'<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm1-12h-2v5H8l4 4 4-4h-3z"/></svg>',
   dlOk:'<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-2 15-5-5 1.4-1.4 3.6 3.6 7.6-7.6L19 8z"/></svg>',
-  repeat:'<svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"/></svg>',
-  repeat1:'<svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2zm-4-2V9h-1l-2 1v1h1.5v4z"/></svg>',
-  queue:'<svg viewBox="0 0 24 24"><path d="M3 6h12v2H3zm0 4h12v2H3zm0 4h8v2H3zm14-4v6.18A3 3 0 1 0 19 19V12h3v-2z"/></svg>',
+  repeat:_mmLineIcon('M3.3 10V9a3 3 0 0 1 3-3H20m-3-3 3 3-3 3M20.7 14v1a3 3 0 0 1-3 3H4m3 3-3-3 3-3'),
+  repeat1:_mmLineIcon('M3.3 10V9a3 3 0 0 1 3-3H20m-3-3 3 3-3 3M20.7 14v1a3 3 0 0 1-3 3H4m3 3-3-3 3-3M11 10l1.5-1v6'),
+  queue:_mmLineIcon('M3 6h17M3 11h10M3 16h6M17 17V9.5l4 .8M17 17c0 3.35-5.7 4.3-5.7 1.26S17 15.9 17 15.9'),
   edit:'<svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.8 9.94l-3.75-3.75zm17.7-10.2a1 1 0 0 0 0-1.42l-2.33-2.33a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75z"/></svg>',
-  lyrics:'<svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-5 14H7v-2h7zm3-4H7v-2h10zm0-4H7V7h10z"/></svg>',
+  lyrics:_mmLineIcon('M8 3.5h8A4.5 4.5 0 0 1 20.5 8v8a4.5 4.5 0 0 1-4.5 4.5H8A4.5 4.5 0 0 1 3.5 16V8A4.5 4.5 0 0 1 8 3.5ZM7.5 8.5h9m-9 3.5H15m-7.5 3.5H12'),
   imp:'<svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7zM5 18v2h14v-2z"/></svg>',
   expand:'<svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>',
   collapse:'<svg viewBox="0 0 24 24"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>'
@@ -30,7 +30,7 @@ function _mxLike(id){
   const it=_mmFind(id);if(!it)return;const k=_mxKey(it),L=_mxLikes();
   const i=L.findIndex(x=>x===it.cid||x===it.id);
   if(i>=0){L.splice(i,1);toast('Убрано из любимых');}else{L.unshift(k);toast('Добавлено в любимые');}
-  _pxSave(true);_mxRefresh();_fpExtraPaint();
+  _pxSave(true);_mxRefresh();_fpExtraPaint();_islLikePaint();
   if(window._fbDb&&typeof window._fbSet==='function'&&myUsername){
     try{window._fbSet(window._fbRef(window._fbDb,'user_music_likes/'+myUsername),L);}catch(e){}
   }
@@ -101,14 +101,26 @@ function _mxGroups(kind){
     _mxIndex.set(list,state);
   }
   if(state[kind])return state[kind];
-  const m=new Map();
-  for(const it of _mm.list){if(it.friend)continue;
-    const name=(kind==='artist'?_mxArtistOf(it):String(it.album||'')).replace(/[​-‏⁠﻿­]/g,'').replace(/\s+/g,' ').trim();if(!name)continue;
-    const k=_mxGKey(name);
+  const m=new Map(),tags=new Map();
+  for(const it of list){if(it.friend)continue;
+    const raw=it[kind];
+    let tag=tags.get(raw);
+    if(!tag){
+      const name=(kind==='artist'?_mxArtistOf(it):String(raw||'')).replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g,'').replace(/\s+/g,' ').trim();
+      tag={name,k:_mxGKey(name)};tags.set(raw,tag);
+    }
+    const {name,k}=tag;if(!name)continue;
     if(!m.has(k))m.set(k,{names:Object.create(null),items:[]});const g=m.get(k);g.items.push(it);g.names[name]=(g.names[name]||0)+1;}
   // показываем самое частое написание
   return state[kind]=[...m.values()].map(g=>{const name=Object.entries(g.names).sort((a,b)=>b[1]-a[1])[0][0];
     return {name,items:g.items,cover:(g.items.find(x=>x.coverUrl)||{}).coverUrl||''};}).sort((a,b)=>b.items.length-a.items.length||a.name.localeCompare(b.name));
+}
+// Разбираем теги большой медиатеки в свободном кадре после чтения с диска.
+function _mxWarmArtists(list){
+  if(list.length<100)return;
+  const warm=()=>{if(_mm.list===list&&!_mxIndex.get(list)?.artist)_mxGroups('artist');};
+  if(window.requestIdleCallback)requestIdleCallback(warm,{timeout:2000});
+  else setTimeout(warm,370);
 }
 const _mxCv=(url,cls)=>url?`<img class="${cls||''}" src="${esc(url)}" alt="" loading="lazy">`:`<span class="mm-cv-none ${cls||''}">${_MM_ICO.note}</span>`;
 const _mxN=n=>n+' '+_mmPlural(n);
@@ -184,6 +196,7 @@ function _mxTab(t,initial=false){
   const b=$('mxBody');
   if(!initial&&b)b.scrollTop=0;
   _mxRefresh();
+  window._glassRefresh?.();
   if(!initial)_slideIn(b,dir*22);
 }
 function _mxRefresh(soft=false){
@@ -199,6 +212,7 @@ function _mxRefresh(soft=false){
   if(!soft||b._markup!==html||b._groups!==groups){
     b._markup=html;b._groups=groups;
     b.innerHTML=html;
+    if(!lib)_mxFillShelves(b);
     if(groups?.length)_uiRows(b.querySelector('.mx-groups'),groups,_mxS.chip==='art'?_mxArtistCard:_mxAlbumCard,100);
     if(tracks)_mmFamPaint();
   }
@@ -252,6 +266,33 @@ function _mxImport(){
     <div class="mm-imp-h" style="margin-top:10px">Скопируй список песен «Исполнитель — Название» — SLON соберёт плейлист в том же порядке из твоих треков, а недостающие подтянутся, когда добавишь файлы.</div>`);
 }
 // ── главная ──
+// Ближние обложки входят в первый кадр. Остальные не участвуют
+// в расчёте геометрии, пока панель начинает выезжать из-за края.
+function _mxShelf(items,render){
+  // До 640 px помещаются пять карточек. Чтение innerWidth после переключения
+  // страницы заставляло браузер делать лишний синхронный расчёт стилей.
+  const count=document.body.classList.contains('mx-fullscreen-body')?12:5;
+  const visible=items.slice(0,count).map(render).join('');
+  return visible+(items.length>count?'<template class="mx-tail">'+items.slice(count).map(render).join('')+'</template>':'');
+}
+const _mxPendingArtists='<div class="mx-pending-art" aria-hidden="true"><div class="mx-h2">Твои исполнители</div><div class="mx-row"></div></div>';
+function _mxArtistShelf(){
+  const A=_mxGroups('artist');
+  return !A.length?'':`<div class="mx-h2">Твои исполнители</div><div class="mx-row">${_mxShelf(A.slice(0,12),g=>`<div class="mx-sq art" onclick="_mxOpenGroup('artist',${esc(JSON.stringify(g.name)).replace(/"/g,'&quot;')})">${_mxArtCv(g)}<b>${esc(g.name)}</b></div>`)}</div>`;
+}
+function _mxFillShelves(view){
+  const pending=view.querySelector('.mx-pending-art');
+  if(!pending&&!view.querySelector('template.mx-tail'))return;
+  requestAnimationFrame(()=>setTimeout(()=>{
+    if(!view.isConnected||(pending&&!pending.isConnected))return;
+    if(pending){
+      const html=_mxArtistShelf();
+      pending.outerHTML=html;
+      if(view._markup)view._markup=view._markup.replace(_mxPendingArtists,()=>html);
+    }
+    for(const slot of view.querySelectorAll('template.mx-tail'))slot.replaceWith(slot.content);
+  },0));
+}
 function _mxHome(){
   const rec=_mmByIds(_mxRecentGet());
   const h0=new Date().getHours(),hi=h0<5?'Доброй ночи':h0<12?'Доброе утро':h0<18?'Добрый день':'Добрый вечер';
@@ -262,11 +303,11 @@ function _mxHome(){
     ...pls.slice(0,5).map(p=>({on:`_spMusicPl('${esc(p.id)}')`,cv:_mmPlCover(p),t:p.name}))]
     .map(x=>`<div class="mx-tile" onclick="${x.on}">${x.cv}<b>${esc(x.t)}</b></div>`).join('')+`</div>`;
   h+=_slonWaveHomeCard();
-  if(rec.length)h+=`<div class="mx-h2">Недавно слушал</div><div class="mx-row">${rec.slice(0,12).map(it=>`<div class="mx-sq" onclick="_mm.src='lib';_mmPlay('${esc(it.id)}',_mxRecentGet().map(k=>(_mm.list.find(x=>x.id===k||x.cid===k)||{}).id).filter(Boolean))">${_mxCv(it.coverUrl)}<b>${esc(it.title)}</b><span>${esc(it.artist)}</span></div>`).join('')}</div>`;
-  const A=_mxGroups('artist');
-  if(A.length)h+=`<div class="mx-h2">Твои исполнители</div><div class="mx-row">${A.slice(0,12).map(g=>`<div class="mx-sq art" onclick="_mxOpenGroup('artist',${esc(JSON.stringify(g.name)).replace(/"/g,'&quot;')})">${_mxArtCv(g)}<b>${esc(g.name)}</b></div>`).join('')}</div>`;
+  if(rec.length)h+=`<div class="mx-h2">Недавно слушал</div><div class="mx-row">${_mxShelf(rec.slice(0,12),it=>`<div class="mx-sq" onclick="_mm.src='lib';_mmPlay('${esc(it.id)}',_mxRecentGet().map(k=>(_mm.list.find(x=>x.id===k||x.cid===k)||{}).id).filter(Boolean))">${_mxCv(it.coverUrl)}<b>${esc(it.title)}</b><span>${esc(it.artist)}</span></div>`)}</div>`;
+  // Не задерживаем первый кадр при холодном открытии большой медиатеки.
+  h+=_mm.list.length>=100&&!_mxIndex.get(_mm.list)?.artist?_mxPendingArtists:_mxArtistShelf();
   const fresh=_mm.list.slice(0,12);
-  h+=`<div class="mx-h2">Недавно добавлены</div><div class="mx-row">${fresh.map(it=>`<div class="mx-sq" onclick="_mm.src='lib';_mmPlay('${esc(it.id)}',_mm.list.map(x=>x.id))">${_mxCv(it.coverUrl)}<b>${esc(it.title)}</b><span>${esc(it.artist)}</span></div>`).join('')}</div>`;
+  h+=`<div class="mx-h2">Недавно добавлены</div><div class="mx-row">${_mxShelf(fresh,it=>`<div class="mx-sq" onclick="_mm.src='lib';_mmPlay('${esc(it.id)}',_mm.list.map(x=>x.id))">${_mxCv(it.coverUrl)}<b>${esc(it.title)}</b><span>${esc(it.artist)}</span></div>`)}</div>`;
   return h;
 }
 // ── поиск ──
@@ -626,9 +667,7 @@ function _slonWaveUpdateBtn(){
   if(btn&&btn._playing===isPlaying)return;
   if(btn){
     btn._playing=isPlaying;
-    btn.innerHTML=isPlaying
-      ?'<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" fill="currentColor"/></svg>'
-      :'<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>';
+    _musicPlayIcon(btn,isPlaying);
     btn.title=isPlaying?'Пауза':'Запустить волну';
     btn.setAttribute('onclick','event.stopPropagation();'+(isPlaying?'_slonWavePause()':'_slonWaveStart()'));
   }
@@ -697,18 +736,12 @@ function _mmSyncTrackUI(trObj){
     _isl();
   }
 
-  // 4. Мобильный миниплеер (mmMini)
-  if(typeof _mini==='function'&&typeof _mobPl==='function'&&_mobPl()){
-    _mini(true);
-  }
-
-  // 5. Системные медиа-кнопки (MediaSession)
+  // 4. Системные медиа-кнопки (MediaSession)
   if(typeof _mmMediaSession==='function'){
     _mmMediaSession(trObj);
   }
 
-  // 6. Списки и кнопки
-  if(typeof _mmBar==='function')_mmBar();
+  // 5. Списки и кнопки
   if(typeof _mmPaint==='function')_mmPaint();
   if(typeof _mmPaintPlay==='function')_mmPaintPlay();
   _slonWaveUpdateBtn();
@@ -1079,16 +1112,28 @@ function _fpOpen(){
       <div class="fp-src"><span>Воспроизводится из</span><b id="fpSrc"></b></div>
       <button class="fp-ib" onclick="_islTr&&_islTr.mm&&_mmMenu(_islTr.mm)" title="Ещё">${_MM_ICO.more}</button></div>
     <div class="fp-stage"><div class="fp-cover" id="fpCover"></div><div class="fp-ly" id="fpLy"></div></div>
-    <div class="fp-info2"><div class="fp-info"><b id="fpTitle"></b><span id="fpArtist"></span></div>
-      <button class="fp-ib" id="fpLyB" onclick="_fpLyToggle()" title="Текст">${_MX_ICO.lyrics}</button></div>
-    <div class="fp-prog"><input type="range" id="fpR" min="0" max="1000" value="0" oninput="_islSeek(this.value)"><div><span id="fpT">0:00</span><span id="fpD">0:00</span></div></div>
-    <div class="fp-cap fp-ctl2"><button class="fp-sh" id="fpSh" onclick="_mmShufToggle()">${_MM_ICO.shuffle}</button><button onclick="_islStep(-1)">${_MM_ICO.prev}</button>
-      <button class="fp-pp" id="fpPP" onclick="_islToggle()"></button><button onclick="_islStep(1)">${_MM_ICO.next}</button>
-      <button class="fp-rp" id="fpRp" onclick="_mxRepeat()">${_MX_ICO.repeat}</button></div>
-    <div class="fp-cap fp-row2"><button id="fpLike" onclick="_islTr&&_islTr.mm&&_mxLike(_islTr.mm)">${_MX_ICO.heartO}</button><i></i>
-      <button class="fp-ib" id="fpDl" onclick="_fpDl()"></button><button onclick="_mxQueue()" title="Очередь">${_MX_ICO.queue}</button></div>`;
+    <section class="fp-deck" aria-label="Плеер">
+      <div class="fp-info"><b id="fpTitle"></b><span id="fpArtist"></span></div>
+      <div class="fp-prog"><span id="fpT">0:00</span>
+        <input type="range" id="fpR" aria-label="Перемотка" min="0" max="1000" value="0" oninput="_islSeek(this.value)">
+        <span id="fpD">0:00</span>
+      </div>
+      <div class="fp-transport">
+        <button class="fp-sh" id="fpSh" aria-label="Перемешать" onclick="_mmShufToggle()">${_MM_ICO.shuffle}</button>
+        <button aria-label="Предыдущий трек" onclick="_islStep(-1)">${_MM_ICO.prev}</button>
+        <button class="fp-pp" id="fpPP" onclick="_islToggle()"></button>
+        <button aria-label="Следующий трек" onclick="_islStep(1)">${_MM_ICO.next}</button>
+        <button class="fp-rp" id="fpRp" aria-label="Повтор" onclick="_mxRepeat()">${_MX_ICO.repeat}</button>
+      </div>
+      <div class="fp-tools">
+        <button id="fpLike" title="В любимые" onclick="_islTr&&_islTr.mm&&_mxLike(_islTr.mm)">${_MX_ICO.heartO}</button>
+        <button id="fpDl" onclick="_fpDl()"></button>
+        <button id="fpLyB" onclick="_fpLyToggle()" title="Текст" aria-pressed="false">${_MX_ICO.lyrics}</button>
+        <button onclick="_mxQueue()" title="Очередь">${_MX_ICO.queue}</button>
+      </div>
+    </section>`;
   document.body.appendChild(w);
-  _fpLyOn=false;_fpKey='';_fpPaint();_fpExtraPaint();
+  _fpLyOn=false;_fpKey='';_fpPaint();
   $('mmMini')?.classList.add('hid');
   requestAnimationFrame(()=>requestAnimationFrame(()=>w.classList.add('show')));
   _fpSwipe(w);
@@ -1097,19 +1142,19 @@ function _fpExtraPaint(){
   if(!$('mmFp'))return;
   const s=$('fpSrc');if(s)s.textContent=_islTr&&_islTr.mm?_mxSrcName():'SLON';
   const it=_islTr&&_islTr.mm?_mmFind(_islTr.mm):null;
-  const lk=$('fpLike');if(lk){lk.style.visibility=it?'':'hidden';const on=_mxLiked(it);lk.innerHTML=on?_MX_ICO.heart:_MX_ICO.heartO;lk.classList.toggle('on',on);}
-  const sh=$('fpSh');if(sh)sh.classList.toggle('on',!!_mm.shuffle);
-  const rp=$('fpRp');if(rp){rp.innerHTML=_mm.repeat==='one'?_MX_ICO.repeat1:_MX_ICO.repeat;rp.classList.toggle('on',_mm.repeat!=='off');}
+  const lk=$('fpLike');if(lk){lk.style.visibility=it?'':'hidden';const on=_mxLiked(it);lk.innerHTML=on?_MX_ICO.heart:_MX_ICO.heartO;lk.classList.toggle('on',on);lk.setAttribute('aria-pressed',String(!!on));}
+  const sh=$('fpSh');if(sh){sh.classList.toggle('on',!!_mm.shuffle);sh.setAttribute('aria-pressed',String(!!_mm.shuffle));}
+  const rp=$('fpRp');if(rp){rp.innerHTML=_mm.repeat==='one'?_MX_ICO.repeat1:_MX_ICO.repeat;rp.classList.toggle('on',_mm.repeat!=='off');rp.setAttribute('aria-pressed',String(_mm.repeat!=='off'));rp.title=_mm.repeat==='one'?'Повтор трека':_mm.repeat==='all'?'Повтор очереди':'Повтор выключен';}
 }
 {const f=_fpPaint;_fpPaint=function(){const r=f.apply(this,arguments);_fpExtraPaint();return r;};}
 {const f=_mmShufToggle;_mmShufToggle=function(){const r=f.apply(this,arguments);_fpExtraPaint();return r;};}
 // большая круглая «Играть» — только значок (▶ / ❚❚)
 {const f=_mmPlayBtns;_mmPlayBtns=function(){const r=f.apply(this,arguments);
-  document.querySelectorAll('.mx-play[data-mmsrc]').forEach(b=>{const st=b.dataset.st==='p'?'p':'l';if(b._st!==st){b._st=st;b.innerHTML=st==='p'?_MM_ICO.pause:_MM_ICO.play;}});return r;};}
+  document.querySelectorAll('.mx-play[data-mmsrc]').forEach(b=>{const st=b.dataset.st==='p'?'p':'l';_musicPlayIcon(b,st==='p');});return r;};}
 
 // анимации кнопок плеера: нажатие — «пружинка», назад/вперёд — толчок в сторону, смена ▶/❚❚ — плавная подмена
 document.addEventListener('pointerdown',e=>{
-  const b=e.target.closest&&e.target.closest('.fp-cap button,.mm-mini-pp,.isl-ctl button,.mx-play,.px-kara-ctl button,.mm-cb-pp');
+  const b=e.target.closest&&e.target.closest('.fp-deck button,.mm-mini-pp,.isl-ctl button,.mx-play,.px-kara-ctl button,.mm-cb-pp');
   if(!b)return;
   const oc=b.getAttribute('onclick')||'';
   const cls=/Step\(1\)|KaraStep\(1\)/.test(oc)?'tap-r':/Step\(-1\)|KaraStep\(-1\)/.test(oc)?'tap-l':'tap';

@@ -17,8 +17,8 @@ function _trAnim(){
   if(first)return;
   const d=_trDir<0?'p':'n';_trDir=1;
   requestAnimationFrame(()=>{
-    _trKick('#fpCover,#mmMini .mm-mini-cv,#slIsl>img,#slIsl>.mm-cv-none,#slIsl .isl-top>img,#slIsl .isl-top>.mm-cv-none','c',d);
-    _trKick('#mmFp .fp-info,#mmMini .mm-mini-t,#slIsl .isl-t,#slIsl .isl-mt','t',d);
+    _trKick('#fpCover,#mmMini .mm-mini-cv,#slIsl>img,#slIsl>.mm-cv-none,#slIsl .isl-expand>img,#slIsl .isl-expand>.mm-cv-none','c',d);
+    _trKick('#mmFp .fp-info,#mmMini .mm-mini-t,#slIsl .isl-t','t',d);
   });
 }
 {const f=_isl;_isl=function(){const r=f.apply(this,arguments);_trAnim();return r;};}

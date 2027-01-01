@@ -272,7 +272,9 @@ function _appendBubble(msg,container){
   }else{
     const bub=document.createElement('div');bub.className='msg-bub';
     // Линки: кликабельные, текст эскейпим внутри linkify
-    bub.innerHTML=_replyHtml(msg.reply)+linkify(msg.text||'');
+    const text=linkify(msg.text||'');
+    const live=c.classList.contains('history-live')&&msg.text?.length<=480;
+    bub.innerHTML=_replyHtml(msg.reply)+(live?'<span class="msg-reveal">'+text+'</span>':text);
     if(msg.edited){
       const ed=document.createElement('span');ed.style.cssText='font-size:10px;opacity:.5;margin-left:4px';ed.textContent='ред.';
       bub.appendChild(ed);

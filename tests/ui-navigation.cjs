@@ -27,6 +27,9 @@ module.exports=async function checkNavigation(page){
     assert.equal(await read(()=>profileCount),0);
     assert.equal(await read(()=>$('sDock').dataset.p),'music');
   }
+  await wait(()=>document.querySelectorAll('#mxBody .mx-sq.art').length===12);
+  assert.equal(await read(()=>document.querySelector('#mxBody .mx-sq.art b').textContent),'Первый');
+  assert(await read(()=>!document.querySelector('.mx-pending-art,template.mx-tail')));
   await read(()=>{_mxTab('lib');_mxChipGo('tracks');});
   const rows='#mmList .mm-tr';
   assert(await page.locator(rows).count()<80);

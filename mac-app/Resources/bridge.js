@@ -96,7 +96,25 @@
       el.querySelectorAll('button').forEach(b=>b.removeAttribute('tabindex'));
     }
   }
-  function activate(next,chat=null,side=null) {
+  // Над линзой остаются только настоящие кнопки и текст WebKit.
+  // В AppKit передаём границы, без трека, позиции и данных обложки.
+  function musicHole({box:{x,y,w,h},radius}) {
+    const r=Math.min(w/2,h/2,radius),right=x+w,bottom=y+h;
+    const curve='A'+r+' '+r+' 0 0 1 ';
+    const path=['M0 0 H',innerWidth,'V',innerHeight,'H0 Z M',x+r,y,'H',right-r,curve,right,y+r,
+      'V',bottom-r,curve,right-r,bottom,'H',x+r,curve,x,bottom-r,'V',y+r,curve,x+r,y,'Z'].join(' ');
+    return 'path(evenodd, "'+path+'")';
+  }
+  function activate(next,chat=null,side=null,music=null) {
+    if (!music) for (const [el,kind] of next) if (kind==='island') next.delete(el);
+    if (music) {
+      body.setAttribute('data-mac-music','island');
+      const hole=musicHole(music);
+      if (body.style.getPropertyValue('--mac-music-hole')!==hole) body.style.setProperty('--mac-music-hole',hole);
+    } else if (body.hasAttribute('data-mac-music')) {
+      body.removeAttribute('data-mac-music');
+      body.style.removeProperty('--mac-music-hole');
+    }
     if (!chat) for (const el of barParts) next.delete(el);
     if (!side) {next.delete(sidebar);next.delete(searchWrap);}
     body.toggleAttribute('data-mac-rail',!!side && next.has(id('sideDock')));
@@ -139,7 +157,7 @@
     const glass = !body.matches('.glass-off,.perf-noblur,.glass-lo') && !opaque.matches;
     const motion = !body.matches('.perf-noanim') && !reduced.matches;
     const buttons = [], next = new Map(), targets = new Set([sidebar,auth]);
-    let dock = null,chat = null,side=null;
+    let dock = null,chat = null,side=null,music=null;
     const underlay=glass && !login && !player && innerWidth>640 &&
       !sidebar.classList.contains('mx-fullscreen-active');
     if (underlay) {
@@ -172,6 +190,19 @@
         }
       }
     }
+    function musicIsland(el) {
+      if (!el || !glass || !CSS.supports('clip-path','path(evenodd, "M0 0H2V2Z")')) return;
+      targets.add(el);
+      const box=measure(el);
+      if (!box || el.classList.contains('bye')) return;
+      const radius=parseFloat(getComputedStyle(el).borderTopLeftRadius);
+      if (!Number.isFinite(radius)) return;
+      music={box,radius};
+      next.set(el,'island');
+    }
+    if (!starting && !login && !player && innerWidth>640 && !id('pxKara')) {
+      musicIsland(id('slIsl'));
+    }
     function nav(el,kind,selected) {
       if (!el) return;
       targets.add(el);
@@ -203,13 +234,16 @@
         nav(account,'account',id('authLogin')?.offsetWidth?'login':'reg');
       } else if (player) {
         targets.add(player);
-        for (const k of ['fpSh','fpRp','fpPP','fpLyB']) if (id(k)) targets.add(id(k));
-        if (player.classList.contains('show') && !player.getAnimations().some(a=>a.playState==='running')) {
+        if (player.classList.contains('show') && !player.classList.contains('drag') && !player.getAnimations().some(a=>a.playState==='running')) {
           const [close,more]=player.querySelectorAll('.fp-hd .fp-ib');
           button(close,'collapse');
           button(more,'more');
-          button(id('fpLyB'),'lyrics',!!id('fpLyB')?.classList.contains('on'));
-          button(player.querySelector('.fp-ctl2'),'playback',id('fpPP')?.dataset.pl==='true');
+          if (!player.querySelector('.fp-deck')) {
+            // До первого обновления кэша бывает загружен прежний плеер.
+            for (const k of ['fpSh','fpRp','fpPP','fpLyB']) if (id(k)) targets.add(id(k));
+            button(id('fpLyB'),'lyrics',!!id('fpLyB')?.classList.contains('on'));
+            button(player.querySelector('.fp-ctl2'),'playback',id('fpPP')?.dataset.pl==='true');
+          }
         }
       } else if (typeof myUsername==='string' && myUsername && innerWidth>640) {
         if (top?.classList?.contains('mx-page')) {
@@ -233,19 +267,19 @@
       resize.disconnect();slots.disconnect();
       for (const el of targets) {
         resize.observe(el,{box:'border-box'});
-        slots.observe(el,{attributes:true,attributeFilter:['class','hidden','data-current','data-pl','data-chat-look']});
+        slots.observe(el,{attributes:true,attributeFilter:el===player?['class','style']:['class','hidden','data-current','data-pl','data-chat-look']});
       }
       watching=targets;
     }
     const scene={width:innerWidth,height:innerHeight,light,english:document.documentElement.lang==='en',
-      motion,glass,buttons,dock,chat,sidebar:side,palette:chat||side?colors():null};
+      motion,glass,buttons,dock,chat,sidebar:side,music,palette:chat||side||music?colors():null};
     const json=JSON.stringify(scene);
     if (json===last && next.size===active.size && [...next.keys()].every(el=>active.has(el))) return;
     last=json;
     const request=++generation;
     host.postMessage(scene).then(accepted=>{
       if (request!==generation) return;
-      activate(accepted ? next : new Map(),accepted?.chat?chat:null,accepted?.sidebar?side:null);
+      activate(accepted ? next : new Map(),accepted?.chat?chat:null,accepted?.sidebar?side:null,accepted?.music?music:null);
     },()=>{ if (request===generation) activate(new Map()); });
   }
   for (const el of [document.documentElement,body,auth,sidebar,...['spPanel','contactsPanel','arcPanel','splash','usernameOverlay',
@@ -255,7 +289,7 @@
   }
   for (const event of ['transitionend','animationend','transitioncancel']) {
     document.addEventListener(event,e=>{
-      if (e.target.matches?.('.auth-sec,.sp-page,.sp-panel,.mx-nav,.sidebar,.sb-search,.sb-upd,.arc-panel,.contacts-panel,.modal,.splash,.mm-fp,.fp-cap,.fab-wrap,.fab-btn,.sb-hamburger')) schedule();
+      if (e.target.matches?.('.auth-sec,.sp-page,.sp-panel,.mx-nav,.sidebar,.sb-search,.sb-upd,.arc-panel,.contacts-panel,.modal,.splash,.mm-fp,.sl-isl,.fab-wrap,.fab-btn,.sb-hamburger')) schedule();
     },true);
   }
   // WebKit останавливает кадры перекрытого окна. После изменения размера

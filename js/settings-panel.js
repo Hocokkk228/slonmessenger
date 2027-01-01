@@ -72,9 +72,12 @@ const _SLON_MARK='<svg class="slon-mark" viewBox="0 0 100 100"><path d=\"M42 26C
 
 // ── Аватарки без фото: буквы имени и фамилии на цветах Telegram ──
 const _AV_COLORS=[['#ff885e','#ff516a'],['#ffcd6a','#ffa85c'],['#82b1ff','#665fff'],['#a0de7e','#54cb68'],['#53edd6','#28c9b7'],['#72d5fd','#2a9ef1'],['#e0a2f3','#d669ed']];
-function _avColor(id){
+function _avSwatch(id){
   let h=0;for(const c of String(id||'?'))h=(h*31+c.codePointAt(0))|0;
-  const [a,b]=_AV_COLORS[Math.abs(h)%_AV_COLORS.length];
+  return _AV_COLORS[Math.abs(h)%_AV_COLORS.length];
+}
+function _avColor(id){
+  const [a,b]=_avSwatch(id);
   return `linear-gradient(180deg,${a},${b})`;
 }
 // «Иван Петров» → «ИП», «ivan» → «I», «📢 Канал» → «К»
@@ -1016,6 +1019,7 @@ function _ppRender(pid){
 
   // Шапка: цветная, если собеседник настроил фон; иначе как в Telegram — простая
   const hero=$('peerProfHero');
+  $('peerProfActions').style.setProperty('--av-light',av?'var(--accent)':_avSwatch(pid)[0]);
   hero.classList.toggle('pp-custom',custom);
   $('peerProfBg').style.background=custom?_getProfileBgStyle(peerProfileBgs[pid]||'bg0',bgColor,pattern):'';
   $('peerProfAv').innerHTML=`<span class="av-clip">${av?`<img src="${av}" alt="">`:_avHtml(pid,name)}</span>`;

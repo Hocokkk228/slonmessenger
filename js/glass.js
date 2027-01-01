@@ -67,12 +67,13 @@
 (function(){
   const media=matchMedia('(max-width:640px)');
   const surfaces=new Map(),maps=new Map();
-  const neutral=new Uint32Array(Uint8Array.of(128,128,0,255).buffer)[0];
   if(typeof ResizeObserver!=='function'||!CSS.supports('filter','url("#slonRefraction")'))return;
   const direct=CSS.supports('backdrop-filter','url("#slonRefraction")')&&/(Chrom(e|ium)|Edg)\//.test(navigator.userAgent);
   if(!direct&&!/AppleWebKit/i.test(navigator.userAgent))return;
+  $('chatPane')?.classList.toggle('glass-direct',direct);
   // WebKit принимает url() в backdrop-filter, но пропускает смещение.
-  // На экране входа смещаем фрагмент градиента за полем ввода.
+  // На входе смещаем фрагмент фона. На основных панелях WebKit
+  // преломляет отражение цвета темы, размытие остаётся системным.
   let projectionFrame=0;
   const project=()=>{
     if(!direct&&!projectionFrame)projectionFrame=requestAnimationFrame(projectBackground);
@@ -100,6 +101,7 @@
     const auth=$('usernameOverlay');
     const login=auth?.classList.contains('show')&&auth.getBoundingClientRect();
     for(const [el,entry] of surfaces){
+      if(entry.coat)continue;
       if(!login||el.hasAttribute('data-mac-slot')||!el.offsetWidth){
         release(el,entry);continue;
       }
@@ -126,22 +128,33 @@
   // Профиль выпуклой кромки. На тестовой сетке прозрачный материал
   // смещает фон на радиус у края, на 0.18 радиуса в трети от него
   // и почти не трогает середину. Один LUT на все размеры и оба режима.
+  const neutral=new Uint32Array(Uint8Array.of(128,128,0,255).buffer)[0];
   const bend=Float32Array.from({length:128},(_,i)=>127*(1-(i/127)**.64)**2.06);
-  function lens(w,h,radius){
-    const key=w+'x'+h+'r'+radius;
-    if(maps.has(key))return maps.get(key);
-    const scale=Math.min(1,Math.sqrt(64000/(w*h)),1024/Math.max(w,h));
-    const c=document.createElement('canvas');
-    const W=c.width=Math.round(w*scale),H=c.height=Math.round(h*scale);
-    const ctx=c.getContext('2d',{alpha:false,willReadFrequently:true}),pixels=ctx.createImageData(W,H),p=pixels.data;
-    const r=Math.min(W/2,H/2,radius*scale),bevel=Math.min(23*scale,r*.62);
+  // Сгенерировано из engine/glass/lens.cpp. Модуль входит в обычный
+  // скрипт, чтобы открытие чата не зависело от дополнительной загрузки.
+  const lensWasm='AGFzbQEAAAABDQJgAAF/YAR/f3x8AX8DAwIAAQUEAQEFBQYHAX8BQYAgCwcbAwZtZW1vcnkCAAVjdXJ2ZQAABnJlbmRlcgABCp0JAggAQYCggIAAC5EJCQJ/AXwQfwF8AX8CfAN/BHwEf0EAIQQCQCAAQf93akGAeEkNACABQf93akGAeEkNACABIABsIgVBgIAESw0AIAJEAAAAAAAAAABkRQ0AIAIgAqAiBiAAuGVFDQAgAyACZUUNACAGIAG4ZUUNACADRAAAAAAAAAAAZEUNAAJAIAJEAAAAAAAA4D+g/AMiB0EBdCIIIAFJIgkgB2oiCkUNACAHQQJ0IQsgAEECdCIMQfyjgIAAaiENQQAgDGshDiAFQQJ0QfyjgIAAaiEPIAcgACAIa0EDcSIQakECdCERIAAgEGsgCGshEkGApICAACETIAAgAUF/amxBAnRBgKSAgABqIRQgACAHayAHTSEVIAggAGtBfEshFkQAAAAAAAAAACEXQQAhGANAIAIgF0QAAAAAAADgP6ChRAAAAAAAAAAAIBggB0kbIRkCQCAHRQ0AIBkgGaIhGiAPIQUgDSEEIBMhGyAUIRwgByEdRAAAAAAAAAAAIR4DQEQAAAAAAAAAACEGAkAgAiAeRAAAAAAAAOA/oKG2uyIfIB+iIBqgnyIgRAAAAAAAAAAAZEUNAEQAAAAAAAAAACEGAkAgAiAgoSADoyIhRAAAAAAAAPA/Zg0AQQAgIUQAAAAAAMBfQKJEAAAAAAAA4D+g/AMgIUQAAAAAAAAAAGUbQQJ0QYCggIAAaioCALshBgsgBiAgoyEGCyAbIAYgH6Ke/AIiIkGAAWoiIyAZIAainvwCQQh0IiRBgIACaiIlckGAgIB4cjYCACAEQYABICJrIiIgJXJBgICAeHI2AgAgHCAjQYCAAiAkayIkckGAgIB4cjYCACAFICIgJHJBgICAeHI2AgAgBUF8aiEFIARBfGohBCAbQQRqIRsgHEEEaiEcIB5EAAAAAAAA8D+gIR4gHUF/aiIdDQALC0QAAAAAAAAAACEGAkAgAiAZoSADoyIeRAAAAAAAAPA/Zg0AQQAgHkQAAAAAAMBfQKJEAAAAAAAA4D+g/AMgHkQAAAAAAAAAAGUbQQJ0QYCggIAAaioCALshBgsCQCAVDQBBgIACIAae/AJBCHQiBGtBgIGAeHIhBSAEQYCBAmpBgICAeHIhBAJAIBBFDQAgECEcIAshGwNAIBMgG2ogBDYCACAUIBtqIAU2AgAgG0EEaiEbIBxBf2oiHA0ACwsgESEbIBIhIiAWDQADQCATIBtqIhwgBDYCACAUIBtqIh0gBTYCACAcQQRqIAQ2AgAgHUEEaiAFNgIAIBxBCGogBDYCACAdQQhqIAU2AgAgHEEMaiAENgIAIB1BDGogBTYCACAbQRBqIRsgIkF8aiIiDQALCyAPIA5qIQ8gDSAMaiENIBMgDGohEyAUIA5qIRQgF0QAAAAAAADwP6AhFyAYQQFqIhggCkcNAAsLQYCkgIAAIQQgCkEBdCABTw0AIABBAnQhGyAIIAlBAXRqIRxBgKSAgAAhBCAAIApsQQJ0QYCkgIAAaiEFIApBf2ogAGxBAnRBgKSAgABqIR0DQCAFIB0gG/wKAAAgBSAbaiEFIBxBAWoiHCABSQ0ACwsgBAs=';
+  let compiled;
+  async function loadKernel(){
+    try{
+      const bytes=Uint8Array.from(atob(lensWasm),c=>c.charCodeAt(0));
+      const {instance}=await WebAssembly.instantiate(bytes);
+      const api=instance.exports;
+      new Float32Array(api.memory.buffer,api.curve(),bend.length).set(bend);
+      return api;
+    }catch(e){return null;} // старый WebView, запрет Wasm политикой страницы
+  }
+  function fallback(W,H,r,bevel){
+    const p=new Uint8ClampedArray(W*H*4);
     // У плоской середины нет смещения. Заполняем её одним вызовом,
     // рассчитываем нормали только по периметру.
     new Uint32Array(p.buffer).fill(neutral);
-    const xs=Float32Array.from({length:W},(_,x)=>x+.5-Math.max(r,Math.min(W-r,x+.5)));
+    // Считаем расстояние от ближайшей стороны одинаково для обоих
+    // краёв, чтобы округление на границе ступени LUT было симметричным.
+    const delta=(i,n)=>Math.max(0,r-(Math.min(i,n-1-i)+.5))*(i*2<n?-1:1);
+    const xs=Float32Array.from({length:W},(_,x)=>delta(x,W));
     const cut=Math.ceil(r);
     for(let y=0;y<H;y++){
-      const dy=y+.5-Math.max(r,Math.min(H-r,y+.5));
+      const dy=delta(y,H);
       const skip=Math.abs(dy)<=r-bevel&&2*cut<W;
       for(let x=0;x<W;x++){
         if(skip&&x===cut)x=W-cut;
@@ -151,10 +164,25 @@
         p[at]=128-dx*k;p[at+1]=128-dy*k;
       }
     }
-    ctx.putImageData(pixels,0,0);
-    // Асинхронно кодируем только новую геометрию, без чтения GPU на кадре
-    // перехода. Общий Promise обслужит одновременно созданные линзы.
-    const src=new Promise(resolve=>{
+    return p;
+  }
+  // Общий буфер Wasm используется только до синхронного putImageData.
+  // На время кодирования PNG у каждой карты уже свой холст.
+  function renderMap(api,W,H,r,bevel){
+    const offset=api?.render(W,H,r,bevel);
+    return offset ? new Uint8ClampedArray(api.memory.buffer,offset,W*H*4) : fallback(W,H,r,bevel);
+  }
+  async function encode(w,h,radius){
+    const api=await (compiled??=loadKernel());
+    const scale=Math.min(1,Math.sqrt(64000/(w*h)),1024/Math.max(w,h));
+    const c=document.createElement('canvas');
+    const W=c.width=Math.max(1,Math.round(w*scale)),H=c.height=Math.max(1,Math.round(h*scale));
+    const ctx=c.getContext('2d',{alpha:false,willReadFrequently:true});
+    if(!ctx)return '';
+    const r=Math.min(W/2,H/2,radius*scale),bevel=Math.min(23*scale,r*.62);
+    const p=renderMap(api,W,H,r,bevel);
+    ctx.putImageData(new ImageData(p,W,H),0,0);
+    return new Promise(resolve=>{
       c.toBlob(blob=>{
         if(!blob){resolve('');return;}
         const reader=new FileReader();
@@ -163,8 +191,15 @@
         reader.readAsDataURL(blob);
       });
     });
+  }
+  function lens(w,h,radius){
+    const key=w+'x'+h+'r'+radius;
+    if(maps.has(key))return maps.get(key);
+    const src=encode(w,h,radius).catch(()=>'');
     if(maps.size>=32)maps.delete(maps.keys().next().value);
-    maps.set(key,src);return src;
+    maps.set(key,src);
+    src.then(value=>{if(!value&&maps.get(key)===src)maps.delete(key);});
+    return src;
   }
   // Одинаковые кнопки делят один SVG и карту. Удаляем определение,
   // как только последний элемент скрылся, сменил размер или закрылся.
@@ -211,8 +246,17 @@
     release(el,entry);
     entry.filter=filter;
     filter.refs++;
+    if(entry.coat){
+      el.dataset.lensSrc='coat';
+      el.style.setProperty('--proj-radius',radius+'px');
+      el.style.setProperty('--proj-filter',filter.url);
+      return;
+    }
     if(!direct){project();return;}
-    el.style.setProperty('--lens',(blur?'blur('+blur+'px) saturate('+(blur>=5?1.3:1.42)+')':'saturate(1.38)')+' '+filter.url);
+    // Шапка уже получает смягчённый фон. Убираем резкие границы отражения
+    // после смещения. На остальных поверхностях сохраняем чёткую кромку.
+    const soft='blur('+blur+'px) saturate('+(blur>=5?1.3:1.42)+')';
+    el.style.setProperty('--lens',entry.after?filter.url+' '+soft:soft+' '+filter.url);
   }
   const observer=new ResizeObserver(entries=>{
     for(const ev of entries){
@@ -231,9 +275,9 @@
       if(again)entry.timer=setTimeout(()=>paint(el,entry),95);else paint(el,entry);
     }
   });
-  function watch(el,radius,strength=38,blur=4){
+  function watch(el,radius,strength=38,blur=4,after=false){
     if(!el||surfaces.has(el))return;
-    surfaces.set(el,{radius,strength,blur});
+    surfaces.set(el,{radius,strength,blur,after,coat:!direct&&!el.closest('#usernameOverlay')});
     observer.observe(el,{box:'border-box'});
   }
   function forget(el,record){
@@ -256,16 +300,40 @@
       };
       // Как на доке: одна линза на капсулу. У коротких кнопок уменьшаем
       // смещение, чтобы контур не захватывал фон из соседней кнопки.
+      const mac=document.body.classList.contains('mac-slon');
+      const top=typeof _spTopPage==='function'&&_spTopPage();
+      if(top)watch(top.querySelector('.mx-sbox'),27,56,5);
+      watch($('mmMini'),29,57,7);
+      one('#peerProfOverlay .pp-hdr',26,56,7);
+      watch($('peerProfActions'),32,68,6);
+      if(!mac||media.matches){
+        if(media.matches){
+          one('#chatHdr .ch-pill',26,58,5,true);
+          one('#chatHdr .ch-back',26,54,5,true);
+          watch($('chActs'),26,58,5,true);
+        }else one('#chatHdr',24,54,5,true);
+        watch($('slIsl'),38,64,11);
+        many($('mmFp'),'.fp-hd .fp-ib',20,45,3);
+      }
       if(!direct){
         many($('usernameOverlay'),'.auth-field,.auth-hello',24,54,3);
-        if(!document.body.classList.contains('mac-slon'))watch($('authTabs'),24,54,3);
+        if(!mac){
+          watch($('authTabs'),24,54,3);
+          one('#chatPane .inp-row',26,39);
+          one('#sidebar .sb-search-wrap',24,45);
+          if(media.matches){
+            one('.sdock-glass',33,74);
+          }else{
+            one('#sideDock',31,63);
+            if(top)watch(top.querySelector('.mx-nav'),30,68);
+          }
+        }
         project();
         return;
       }
       one('#chatPane .inp-row',26,39,7);
       one('#sidebar .sb-search-wrap',24,45,3);
       one('#sidebar .sb-hamburger',24,26,4);
-      one('#peerProfOverlay .pp-hdr',20,32,4);
       one('#contactsPanel .contacts-panel-hdr',20,32,4);
       many($('chInfoOverlay'),'.ci-hdr,.sp-float-menu',20,32);
       many($('gcScreen'),'.gc-top-btn,#gcCamBtn',28,26);
@@ -295,26 +363,18 @@
       watch($('stEmoji'),18,30,6);
       many($('stView'),'.st-ib,.st-v-nav',22,26);
       watch($('stVCap'),12,30);
-      watch($('mmMini'),29);
-      watch($('slIsl'),26,36,4);
+
       watch($('pxSheet')?.querySelector('.px-sheet-card'),24,34,5);
       if(media.matches){
         one('.sdock-glass',33,74,3.3);
-        one('#chatHdr .ch-pill',26,42,7);
-        one('#chatHdr .ch-back',28,52,4);
-        one('#chActs',26,51,5);
       }else{
         one('#sidebar',20,34,5);
         one('#sideDock',31,63,6);
-        one('#chatHdr',24,38,8);
       }
-      const top=typeof _spTopPage==='function'&&_spTopPage();
       if(top){
         watch(top.querySelector('.sp-page-hdr'),20,34,4);
         watch(top.querySelector('.mx-nav'),30,68,3.3);
       }
-      many($('mmFp'),'.fp-cap',30,67,2.4);
-      many($('mmFp'),'.fp-hd .fp-ib,#fpLyB',20,45,2.4);
       many($('pxKara'),'.px-kara-x,.px-kara-ctl button:not(.px-kara-pp)',20,26);
     });
   }
@@ -341,8 +401,8 @@
 // Блик движется только по кромке активного элемента. Нет постоянного цикла
 // отрисовки, измерений на каждом кадре и подписки на элементы переписки.
 (function(){
-  const path='.auth-field,.auth-nav,.side-dock,.sdock,.mx-nav,.fp-cap,.fp-hd .fp-ib,#fpLyB,'+
-    '.sb-search-wrap,.sb-hamburger,#sbStoryBtn,.sl-isl,.ch-pill,.ch-acts,.ch-back,#chatHdr,'+
+  const path='.auth-field,.auth-nav,.side-dock,.sdock,.mx-nav,.fp-hd .fp-ib,.mx-sbox,'+
+    '.sb-search-wrap,.sb-hamburger,#sbStoryBtn,.sl-isl,.ch-pill,.ch-acts,.ch-back,#chatHdr,#peerProfActions,.pp-hdr,'+
     '#pinnedBar,.inp-row,.mm-mini,.scroll-down-btn,.sp-page-hdr,#fabBtn';
   const motion=matchMedia('(prefers-reduced-motion:reduce)');
   let host=null,rect=null,x=0,y=0,raf=0;

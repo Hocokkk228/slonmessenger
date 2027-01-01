@@ -52,6 +52,21 @@ module.exports=async function checkGlass(page,{shot,mobile}){
   await read(()=>_glassSet('max'));
   await check(mobile?'.sdock-glass':'#sidebar','.sb-search-wrap','#fabBtn');
   await checkDock(false);
+  // При стандартной тонировке док поверх живого списка пропускает около 70%
+  // фона. Набор кнопок плеера не должен менять это значение в светлой теме.
+  const dockStyle=await page.evaluate(mobile=>{
+    const bar=document.querySelector(mobile?'.sdock-glass':'#sideDock');
+    const list=document.getElementById(mobile?'sbScroll':'sbList');
+    const c=document.createElement('canvas');c.width=c.height=1;
+    const ctx=c.getContext('2d');
+    ctx.fillStyle=getComputedStyle(bar).backgroundColor;
+    ctx.fillRect(0,0,1,1);
+    return [getComputedStyle(list).maskImage,ctx.getImageData(0,0,1,1).data[3]];
+  },mobile);
+  if(mobile)assert.equal(dockStyle[0],'none','mobile list is masked under the dock');
+  else assert.match(dockStyle[0],/0\.33\d*/, 'desktop list fades to one-third at the bottom');
+  assert(Math.abs(dockStyle[1]-76)<=2,'dock tint '+dockStyle[1]);
+  await require('./ui-dock-menu.cjs')(page,{mobile,shot});
   if(!mobile) {
     await check('#sideDock');
     // Один док в пределах боковой панели. Последняя строка не закрыта.
@@ -164,17 +179,18 @@ module.exports=async function checkGlass(page,{shot,mobile}){
     _islTr={..._mm.list[0],mm:'demo',cover:'icons/icon-192.png'};
     _fpOpen();
   });
-  await check('.fp-hd .fp-ib','.fp-cap.fp-ctl2','.fp-cap.fp-row2','#fpLyB');
+  await check('.fp-hd .fp-ib');
+  assert(await read(()=>getComputedStyle(document.querySelector('.fp-deck')).backdropFilter==='none'));
   await shot(page,'player');
   await read(()=>_glassSet('lite'));
   await settle();
   assert.equal(await page.locator('filter[id^="slonLens"]').count(),0);
-  assert.match(await read(()=>getComputedStyle(document.querySelector('.fp-cap')).backdropFilter),/blur\(4px\)/);
+  assert.match(await read(()=>getComputedStyle(document.querySelector('.fp-hd .fp-ib')).backdropFilter),/blur\(4px\)/);
   await read(()=>_glassSet('off'));
   await settle();
-  assert.equal(await read(()=>getComputedStyle(document.querySelector('.fp-cap')).backdropFilter),'none');
+  assert.equal(await read(()=>getComputedStyle(document.querySelector('.fp-hd .fp-ib')).backdropFilter),'none');
   await read(()=>_glassSet('max'));
-  await check('.fp-cap');
+  await check('.fp-hd .fp-ib');
   await read(()=>_fpClose());
   await settle();
   await read(()=>{
@@ -196,6 +212,46 @@ module.exports=async function checkGlass(page,{shot,mobile}){
     assert(delta<2,'misaligned droplet with '+(hidden?'two':'three')+' visible tabs: '+delta);
   }
   await read(()=>$('testTabs').remove());
+  await read(()=>{if(!_compactUI)_mxToggleFullscreen(false);_tabGo('chats');});
+  await settle();
+  // Шапка чата и открытый профиль. Настоящие кнопки остаются поверх линз.
+  await read(()=>{
+    _hubUser=_hubStarted=myUsername;_hubWs={readyState:1,send(){}};_hubUp=true;
+    openChat('peer0');
+    $('pinnedBar').classList.remove('show');$('reconBanner').classList.remove('show');
+  });
+  const panels=mobile?['#chatHdr .ch-back','#chatHdr .ch-pill','#chActs']:['#chatHdr'];
+  await check(...panels);
+  async function hit(keys){
+    for(const key of keys){
+      assert(await page.locator(key).first().evaluate(el=>{
+        const r=el.getBoundingClientRect();
+        return r.height>=32&&r.width>=30&&r.left>=0&&r.right<=innerWidth+.5&&
+          el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+      }),key+' covered or offscreen');
+    }
+  }
+  await hit(['#chAv','#chCallBtn','#chMoreBtn',mobile?'#chatHdr .ch-back':'#chSearchBtn']);
+  await page.locator('#chAv').click({timeout:2600});
+  await check('#peerProfOverlay .pp-hdr','#peerProfActions');
+  await hit(['#peerProfMoreBtn','#peerProfOverlay .pp-hdr .sp-tb-btn','#peerProfActions button:nth-child(1)',
+    '#peerProfActions button:nth-child(2)','#peerProfActions button:nth-child(3)','#peerProfActions button:nth-child(4)']);
+  assert(await read(()=>{
+    const actions=$('peerProfActions'),header=$('peerProfOverlay').querySelector('.pp-hdr').getBoundingClientRect();
+    const avatar=$('peerProfAv').getBoundingClientRect();
+    return header.bottom<=avatar.top&&avatar.bottom<=actions.getBoundingClientRect().top&&
+      [...actions.querySelectorAll('span')].every(label=>label.scrollWidth<=label.clientWidth+1);
+  }),'profile header overlaps avatar or actions are clipped');
+  if(process.env.WEBKIT){
+    for(const key of [...panels,'#peerProfOverlay .pp-hdr','#peerProfActions']){
+      assert(await page.locator(key).first().evaluate(el=>el.dataset.lensSrc==='coat'&&
+        getComputedStyle(el,'::before').filter.includes('slonLens')),key+' has no WebKit reflection');
+    }
+  }
+  await shot(page,'profile');
+  await page.locator('#peerProfOverlay .pp-hdr .sp-tb-btn').first().click();
+  await settle();
+  assert.equal(await page.locator('#peerProfOverlay.show').count(),0);
   assert.deepEqual(await read(()=>{
     const live=new Set(Array.from(document.querySelectorAll('[style*="--lens"],[data-lens-src]'),el=>(el.style.getPropertyValue('--lens')||el.style.getPropertyValue('--proj-filter')).match(/slonLens\d+/)?.[0]));
     return [...document.querySelectorAll('filter[id^="slonLens"]')].filter(f=>!live.has(f.id)).map(f=>f.id);

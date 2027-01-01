@@ -111,6 +111,10 @@ function updateChatHeader(){
   const id=activeChat;
   if(currentView==='profile')return;
   const mob=$('mobCallBar');
+  // Тот же цвет, что у инициалов. Для фото не декодируем картинку второй раз.
+  const light=peerAvatars[id]||id==='ai'||id===myUsername?'var(--accent)':_avSwatch(id)[0];
+  const header=$('chatHdr');
+  if(header.style.getPropertyValue('--av-light')!==light)header.style.setProperty('--av-light',light);
   // Сбрасываем каналовые кнопки и поле ввода — иначе они "утекают" в другие чаты
   const _pb=$('chPostBtn'),_sb=$('chChSettingsBtn');
   if(_pb)_pb.style.display='none';
@@ -597,6 +601,22 @@ function closeFabMenu(){
   $('fabBtn')?.classList.remove('open');
 }
 
+// В шапке бывают строка обновления, безопасная область и масштаб
+// интерфейса. Привязываем меню к фактическому положению кнопки.
+let _hbLayout;
+function _placeHamburger(){
+  const menu=$('hbMenu'),btn=$('sidebar')?.querySelector('.sb-hamburger');
+  if(!menu||!btn||document.body.classList.contains('mac-slon'))return;
+  const r=btn.getBoundingClientRect();
+  menu.style.setProperty('--hb-x',Math.max(10,Math.round(r.left))+'px');
+  menu.style.setProperty('--hb-y',Math.max(8,Math.min(innerHeight-190,Math.round(r.bottom)+9))+'px');
+}
+function _hbDismissKey(e){
+  if(e.key!=='Escape')return;
+  e.preventDefault();e.stopPropagation();
+  closeHamburgerMenu();
+  $('sidebar')?.querySelector('.sb-hamburger')?.focus({preventScroll:true});
+}
 function toggleHamburgerMenu(e){
   e.stopPropagation();
   const menu=$('hbMenu'),bd=$('hbBackdrop');
@@ -604,19 +624,36 @@ function toggleHamburgerMenu(e){
   menu.classList.toggle('show');
   bd.classList.toggle('show',opening);
   if(opening){
+    e.currentTarget?.setAttribute('aria-expanded','true');
+    menu.inert=false;
+    _placeHamburger();
+    menu.scrollTop=0;
+    if($('sbUpd')&&typeof ResizeObserver==='function'&&!document.body.classList.contains('mac-slon')){
+      _hbLayout??=new ResizeObserver(_placeHamburger);
+      _hbLayout.observe($('sbUpd'));
+    }
+    addEventListener('keydown',_hbDismissKey,true);
+    addEventListener('resize',_placeHamburger);
+    $('sbScroll')?.addEventListener('scroll',closeHamburgerMenu,{passive:true});
     _updateHbProfileRow();
     [...menu.querySelectorAll(':scope > .hb-item')].forEach((el,i)=>{el.style.animationDelay=(i*0.025)+'s';});
-    setTimeout(()=>document.addEventListener('click',closeHamburgerMenu,{once:true}),10);
-  }
+  }else closeHamburgerMenu();
 }
 
 function closeHamburgerMenu(){
-  $('hbMenu')?.classList.remove('show');
+  _hbLayout?.disconnect();
+  removeEventListener('keydown',_hbDismissKey,true);
+  removeEventListener('resize',_placeHamburger);
+  $('sbScroll')?.removeEventListener('scroll',closeHamburgerMenu);
+  $('sidebar')?.querySelector('.sb-hamburger')?.setAttribute('aria-expanded','false');
+  if($('hbMenu')){$('hbMenu').inert=true;$('hbMenu').classList.remove('show');}
   $('hbBackdrop')?.classList.remove('show');
-  _hideHbFlyout();
+  clearTimeout(_hbFlyoutTimer);
+  $('hbFlyout')?.classList.remove('show');
 }
 
 function _showHbFlyout(){
+  if(!matchMedia('(hover:hover)').matches)return;
   clearTimeout(_hbFlyoutTimer);
   $('hbFlyout')?.classList.add('show');
 }
@@ -628,8 +665,13 @@ function _hideHbFlyout(){
 
 function _toggleHbFlyout(){
   // Тап (мобильные без hover) — переключаем видимость подменю
-  const fl=$('hbFlyout');if(!fl)return;
-  fl.classList.toggle('show');
+  const fl=$('hbFlyout');if(!fl||!$('hbMenu')?.classList.contains('show'))return;
+  clearTimeout(_hbFlyoutTimer);
+  if(matchMedia('(hover:hover)').matches)fl.classList.add('show');
+  else fl.classList.toggle('show');
+  if(fl.classList.contains('show')&&getComputedStyle(fl).position==='static'){
+    $('hbMenu').scrollTop=$('hbMenu').scrollHeight;
+  }
 }
 
 function _openArchiveFromMenu(){

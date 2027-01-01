@@ -2,7 +2,7 @@ body.mac-slon{font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
 body.mac-slon #authCard :is(.auth-apk,.auth-exe){display:none!important;}
 /* Исходный контрол сохраняет только геометрию и обработчики. Ни CSS-стекла,
    ни полупрозрачного дубля под системной кнопкой нет. */
-html body.mac-slon [data-mac-slot]:is(#authTabs,#sideDock,#fabBtn,.sb-hamburger,.mx-nav,.fp-cap,.fp-ib){
+html body.mac-slon [data-mac-slot]:is(#authTabs,#sideDock,#fabBtn,.sb-hamburger,.mx-nav,[data-mac-slot="playback"],.fp-ib){
   opacity:0!important;background:none!important;box-shadow:none!important;
   backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
   transition:none!important;animation:none!important;
@@ -138,4 +138,14 @@ body.mac-slon #hbMenu .hb-flyout{top:auto;bottom:-6px;transform-origin:0 85%;}
 @media(max-height:555px){
   body.mac-slon #hbMenu .hb-item{padding-block:4px;}
   body.mac-slon #hbMenu .hb-profile-av{height:32px;width:32px;}
+}
+
+/* Только островок получает системный материал. Под плеером нет выреза. */
+html body.mac-slon[data-mac-music]{background-color:transparent!important;}
+body.mac-slon[data-mac-music] > .app{clip-path:var(--mac-music-hole);}
+body.mac-slon[data-mac-music]::before{clip-path:var(--mac-music-hole);}
+body.mac-slon #slIsl{animation:none;}
+html body.mac-slon #slIsl[data-mac-slot=island]{
+  background:none!important;box-shadow:none!important;border-color:transparent!important;
+  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
 }

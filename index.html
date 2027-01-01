@@ -13,7 +13,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>SLON Messenger</title>
-<link rel="stylesheet" href="style.css?v=174a">
+<link rel="stylesheet" href="style.css?v=175a">
 
 </head>
 <body data-theme="dark">
@@ -214,7 +214,7 @@
 
 <!-- PEER PROFILE OVERLAY -->
 <div class="hb-backdrop" id="hbBackdrop" onclick="closeHamburgerMenu()"></div>
-<div class="hb-menu" id="hbMenu">
+<div class="hb-menu" id="hbMenu" inert>
   <button class="hb-item hb-profile-row" onclick="closeHamburgerMenu();openProfile()">
     <div class="hb-profile-av" id="hbProfileAv"></div>
     <div class="hb-profile-info">
@@ -532,7 +532,7 @@
       </div>
       <!-- телефон: крупный заголовок, как в Telegram -->
       <div class="sb-search">
-        <button class="sb-hamburger" onclick="toggleHamburgerMenu(event)" title="Меню">
+        <button class="sb-hamburger" onclick="toggleHamburgerMenu(event)" title="Меню" aria-controls="hbMenu" aria-expanded="false">
           <svg viewBox="0 0 24 24"><path d="M3 6h18v2H3V6zm0 5h18v2H3v-2zm0 5h18v2H3v-2z"/></svg>
         </button>
         <div class="sb-search-wrap">
@@ -619,7 +619,7 @@
 
     <div class="chat" id="chatPane">
       <div class="chat-hdr" id="chatHdr">
-        <button class="ch-back" onclick="backToList()">
+        <button class="ch-back" aria-label="Назад" onclick="backToList()">
           <svg width="22" height="22"><use href="#i-back"/></svg>
         </button>
         <div class="ch-pill">
@@ -883,7 +883,7 @@
 <script src="js/api.js?v=1.7.1"></script>
 <script src="js/firebase-core.js?v=1.7.1"></script>
 <script src="js/auth.js?v=1.7.1"></script>
-<script src="js/chat.js?v=1.7.1"></script>
+<script src="js/chat.js?v=175a"></script>
 <script src="js/media.js?v=1.7.1"></script>
 <script src="js/calls.js"></script>
 <script src="js/group-calls.js"></script>
@@ -894,11 +894,11 @@
 <script src="js/channels.js"></script>
 <script src="js/admin.js"></script>
 <script src="js/profile-ui.js?v=174a"></script>
-<script src="js/settings-panel.js?v=174a"></script>
+<script src="js/settings-panel.js?v=175a"></script>
 <script src="js/customization.js?v=174a"></script>
 <script src="js/settings-extra.js?v=174a"></script>
 <script src="js/stories.js"></script>
-<script src="js/sidebar-ui.js?v=174a"></script>
+<script src="js/sidebar-ui.js?v=175a"></script>
 <script src="js/mobile-nav.js?v=171b"></script>
 <script src="js/wizards.js"></script>
 <script src="js/ai.js"></script>
@@ -920,21 +920,21 @@
 <script src="js/profile-extra.js?v=1.7.2"></script>
 <script src="js/gifts.js?v=1.7.1"></script>
 <script src="js/wall.js"></script>
-<script src="js/music.js?v=1.7.2"></script>
+<script src="js/music.js?v=175a"></script>
 <script src="js/lyrics-sync.js?v=1.7.1"></script>
 <script src="js/island-bridge.js"></script>
 <script src="js/hitmo.js"></script>
-<script src="js/music-ui.js?v=171b"></script>
-<script src="js/music-plus.js?v=1.7.1"></script>
+<script src="js/music-ui.js?v=175a"></script>
+<script src="js/music-plus.js?v=175a"></script>
 <script src="js/music-family.js?v=171b"></script>
 <script src="js/music-fx.js"></script>
-<script src="js/music-remix.js"></script>
 <script src="js/screen-quality.js"></script>
 <script src="js/halloween.js?v=1.7.2"></script>
 <script src="js/now-playing.js"></script>
-<script src="js/dock.js?v=173a"></script>
+<script src="js/dock.js?v=175a"></script>
 <script src="js/failover.js?v=1.7.1"></script>
-<script src="js/glass.js?v=174a"></script>
+<script src="js/glass.js?v=175a"></script>
+<script src="js/typing.js?v=175a"></script>
 <script src="js/winter.js?v=1.7.1"></script>
 <script src="js/legal.js"></script>
 <script src="js/contact-share.js?v=1.7.1"></script>

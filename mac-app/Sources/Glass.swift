@@ -34,6 +34,11 @@ struct GlassScene: Decodable {
     let buttons: [Button]
     let dock: Dock?
     let palette: Palette?
+    struct Music: Decodable {
+        let box: Box
+        let radius: CGFloat
+    }
+    let music: Music?
     let sidebar: Sidebar?
     let chat: Chat?
 }
