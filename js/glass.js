@@ -6,9 +6,11 @@
 // Вручную: Настройки → Общие → Стекло (localStorage sl_glass = auto|max|lite|off).
 (function(){
   const K='sl_glass',KA='sl_glass_auto_v2';
+  const opaque=matchMedia('(prefers-reduced-transparency:reduce)');
   const get=k=>{try{return localStorage.getItem(k)||'';}catch(e){return '';}};
   const set=(k,v)=>{try{localStorage.setItem(k,v);}catch(e){}};
   function tier(){
+    if(opaque.matches)return 'off';
     const m=get(K)||'auto';
     if(m!=='auto')return m;
     const a=get(KA);if(a)return a;
@@ -22,6 +24,7 @@
     auto=(get(K)||'auto')==='auto'&&t!=='off';frames=[];bad=0;
     window._glassRefresh?.();
   }
+  opaque.addEventListener('change',apply);
   window._glassApply=apply;
   window._glassMode=()=>get(K)||'auto';
   window._glassSet=m=>{set(K,m);if(m==='auto')try{localStorage.removeItem(KA);}catch(e){}apply();};
@@ -65,14 +68,86 @@
   const media=matchMedia('(max-width:640px)');
   const surfaces=new Map(),maps=new Map();
   const neutral=new Uint32Array(Uint8Array.of(128,128,0,255).buffer)[0];
-  const supported=typeof ResizeObserver==='function'&&CSS.supports('backdrop-filter','url("#slonRefraction")')&&/(Chrom(e|ium)|Edg)\//.test(navigator.userAgent);
-  if(!supported)return;
-  // Карта для скруглённого прямоугольника. Внутри плоской части смещение
-  // нулевое, а к краю растёт по закону преломления. Крупные карты уменьшаем.
-  const bend=Float32Array.from({length:128},(_,i)=>{
-    const t=1-i/127,a=Math.asin(t*t*.985);
-    return 123*Math.tan(a-Math.asin(Math.sin(a)/1.46));
-  });
+  if(typeof ResizeObserver!=='function'||!CSS.supports('filter','url("#slonRefraction")'))return;
+  const direct=CSS.supports('backdrop-filter','url("#slonRefraction")')&&/(Chrom(e|ium)|Edg)\//.test(navigator.userAgent);
+  if(!direct&&!/AppleWebKit/i.test(navigator.userAgent))return;
+  // WebKit принимает url() в backdrop-filter, но пропускает смещение.
+  // Применяем тот же SVG к фрагменту уже выбранных обоев. Подставляем
+  // только штатный фон приложения. Снимков DOM и копий переписки нет.
+  let projectionFrame=0,art=null;
+  const project=()=>{
+    if(!direct&&!projectionFrame)projectionFrame=requestAnimationFrame(projectBackground);
+  };
+  const values=['--proj-size','--proj-offset','--proj-art','--proj-radius','--proj-filter'];
+  function clearProjection(el){
+    if(!el.hasAttribute('data-lens-src'))return;
+    el.removeAttribute('data-lens-src');
+    for(const prop of values)el.style.removeProperty(prop);
+  }
+  function setProjection(el,{filter,radius},src,rect,image){
+    const r=el.getBoundingClientRect();
+    if(!r.width||!r.height||el.hasAttribute('data-mac-slot')){clearProjection(el);return;}
+    const zoom=r.width/el.offsetWidth||1;
+    const px=n=>Math.round(n*10/zoom)/10+'px';
+    const val=[px(rect.width)+' '+px(rect.height),px(rect.x-r.left)+' '+px(rect.y-r.top),
+      image,Math.min(radius,el.offsetHeight/2)+'px',filter.url];
+    if(el.dataset.lensSrc!==src)el.dataset.lensSrc=src;
+    for(let i=0;i<values.length;i++){
+      if(el.style.getPropertyValue(values[i])!==val[i])el.style.setProperty(values[i],val[i]);
+    }
+  }
+  function projectBackground(){
+    projectionFrame=0;
+    const auth=$('usernameOverlay'),list=$('msgs');
+    const login=auth?.classList.contains('show')&&auth.getBoundingClientRect();
+    const look=list?.classList.contains('look-chat') ? list.dataset.chatLook : '';
+    if((art?.look||'')!==(look||'')){
+      art=null;
+      if(look&&typeof _lookImage==='function'&&/^[a-z0-9_-]+$/i.test(look)){
+        const img=new Image();
+        img.onload=project;
+        img.src=_lookImage(look);
+        art={img,look};
+      }
+    }
+    let rect=null;
+    if(art?.img.naturalWidth&&list.offsetWidth&&!login){
+      const {x,y,width:w,height:h}=list.getBoundingClientRect();
+      const iw=art.img.naturalWidth,ih=art.img.naturalHeight;
+      const scale=Math.max(w/iw,h/ih),width=iw*scale,height=ih*scale;
+      // Как у #msgs.look-chat: background-position 78% 50%, size cover.
+      rect={x:x+(w-width)*.78,y:y+(h-height)*.5,width,height};
+    }
+    for(const [el,entry] of surfaces){
+      const sky=auth.contains(el);
+      if(!(sky?login:rect)||el.hasAttribute('data-mac-slot')||!el.offsetWidth){
+        release(el,entry);continue;
+      }
+      if(!entry.filter){
+        if(entry.w>=24&&entry.h>=24)paint(el,entry);
+        continue;
+      }
+      if(sky)setProjection(el,entry,'sky',login,'var(--slon-light)');
+      else setProjection(el,entry,'photo',rect,'url("'+art.img.src+'")');
+    }
+  }
+  if(!direct){
+    const changes=new MutationObserver(project);
+    for(const el of [$('usernameOverlay'),$('authLogin'),$('authRegister'),$('msgs'),$('sidebar'),$('chatPane')]){
+      if(el)changes.observe(el,{attributes:true,attributeFilter:['class','data-chat-look','style']});
+    }
+    const layout=new ResizeObserver(project);
+    for(const el of [$('msgs'),$('usernameOverlay'),$('authCard')])if(el)layout.observe(el);
+    $('usernameOverlay')?.addEventListener('scroll',project,{passive:true});
+    for(const type of ['transitionend','animationend'])document.addEventListener(type,e=>{
+      if(e.target.matches?.('.chat,.sidebar,.auth-sec,.username-card,.username-overlay'))project();
+    },true);
+    addEventListener('resize',project);
+  }
+  // Профиль выпуклой кромки. На тестовой сетке прозрачный материал
+  // смещает фон на радиус у края, на 0.18 радиуса в трети от него
+  // и почти не трогает середину. Один LUT на все размеры и оба режима.
+  const bend=Float32Array.from({length:128},(_,i)=>127*(1-(i/127)**.64)**2.06);
   function lens(w,h,radius){
     const key=w+'x'+h+'r'+radius;
     if(maps.has(key))return maps.get(key);
@@ -80,7 +155,7 @@
     const c=document.createElement('canvas');
     const W=c.width=Math.round(w*scale),H=c.height=Math.round(h*scale);
     const ctx=c.getContext('2d',{alpha:false,willReadFrequently:true}),pixels=ctx.createImageData(W,H),p=pixels.data;
-    const r=Math.min(W/2,H/2,radius*scale),bevel=Math.min(18*scale,r*.65);
+    const r=Math.min(W/2,H/2,radius*scale),bevel=Math.min(23*scale,r*.62);
     // У плоской середины нет смещения. Заполняем её одним вызовом,
     // рассчитываем нормали только по периметру.
     new Uint32Array(p.buffer).fill(neutral);
@@ -121,6 +196,7 @@
     if(!f)return;
     entry.filter=null;
     el.style.removeProperty('--lens');
+    if(!direct)clearProjection(el);
     if(--f.refs===0){filters.delete(f.key);f.svg.remove();}
   }
   function makeFilter(key,strength,src){
@@ -140,21 +216,27 @@
     return f;
   }
   async function paint(el,entry){
-    const {w,h,strength,blur}=entry;
+    const {w,h,blur}=entry;
+    if(!direct){
+      if(el.hasAttribute('data-mac-slot'))return;
+      if(!el.closest('#usernameOverlay')&&!art?.img.naturalWidth)return;
+    }
     if(!el.isConnected||!w||!h||document.body.matches('.glass-lo,.glass-off,.perf-noblur'))return;
     const radius=Math.min(entry.radius,w/2,h/2);
+    const strength=Math.round(Math.min(radius*2.26,entry.strength));
     const key=w+'x'+h+'r'+radius+'s'+strength;
     if(entry.filter?.key===key)return;
     let filter=filters.get(key);
     if(!filter){
       const src=await lens(w,h,radius);
-      if(!src||!el.isConnected||surfaces.get(el)!==entry||entry.w!==w||entry.h!==h||entry.filter?.key===key)return;
+      if(!src||!el.isConnected||surfaces.get(el)!==entry||entry.w!==w||entry.h!==h||entry.filter?.key===key||document.body.matches('.glass-lo,.glass-off,.perf-noblur'))return;
       filter=filters.get(key)||makeFilter(key,strength,src);
     }
     release(el,entry);
     entry.filter=filter;
     filter.refs++;
-    el.style.setProperty('--lens',(blur?'blur('+blur+'px) saturate(1.25)':'saturate(1.15)')+' '+filter.url);
+    if(!direct){project();return;}
+    el.style.setProperty('--lens',(blur?'blur('+blur+'px) saturate('+(blur>=5?1.3:1.42)+')':'saturate(1.38)')+' '+filter.url);
   }
   const observer=new ResizeObserver(entries=>{
     for(const ev of entries){
@@ -189,7 +271,7 @@
       pending=0;
       const on=!document.body.matches('.glass-lo,.glass-off,.perf-noblur');
       for(const [el,entry] of surfaces)if(!on||!el.isConnected||
-        (media.matches?el.matches('#sidebar,#chatHdr'):el.matches('.ch-pill,.ch-back,.ch-acts')))
+        (media.matches?el.matches('#sidebar,#chatHdr,#sideDock'):el.matches('.ch-pill,.ch-back,.ch-acts')))
         forget(el,entry);
       if(!on)return;
       const one=(sel,...params)=>watch(document.querySelector(sel),...params);
@@ -198,8 +280,21 @@
       };
       // Как на доке: одна линза на капсулу. У коротких кнопок уменьшаем
       // смещение, чтобы контур не захватывал фон из соседней кнопки.
-      one('#chatPane .inp-row',26,38,4);
-      one('#sidebar .sb-search-wrap',24,34,4);
+      if(!direct){
+        many($('usernameOverlay'),'.auth-field,.auth-hello',24,54,3);
+        if(!document.body.classList.contains('mac-slon'))watch($('authTabs'),24,54,3);
+        one('#chatPane .inp-row',26,39,7);
+        watch($('pinnedBar'),20,34,6);
+        if(media.matches){
+          one('#chatHdr .ch-pill',26,42,7);
+          one('#chatHdr .ch-back',28,52,4);
+          one('#chActs',26,51,5);
+        }else one('#chatHdr',24,38,8);
+        project();
+        return;
+      }
+      one('#chatPane .inp-row',26,39,7);
+      one('#sidebar .sb-search-wrap',24,45,3);
       one('#sidebar .sb-hamburger',24,26,4);
       one('#peerProfOverlay .pp-hdr',20,32,4);
       one('#contactsPanel .contacts-panel-hdr',20,32,4);
@@ -222,7 +317,7 @@
       watch($('ltBadge'),24,32);
       watch($('fxWho'),22,32);
       for(const id of ['spHero','peerProfHero'])many($(id),'.px-track,.prof-id-pill',14,30);
-      many($('usernameOverlay'),'.auth-glass,.auth-field',24);
+      many($('usernameOverlay'),'.auth-glass,.auth-field',24,54,3);
       many($('callScreen'),'.cs-x-btn,.cs-type-pill,.vid-overlay-btn:not(.end),.cbtn:not(.end),.call-peer-mute',30,26);
       many($('vrScreen'),'.cbtn:not(.end)',30,26);
       one('.prof-av2-cam',15,22);
@@ -235,22 +330,22 @@
       watch($('slIsl'),26,36,4);
       watch($('pxSheet')?.querySelector('.px-sheet-card'),24,34,5);
       if(media.matches){
-        one('.sdock-glass',33,38,4);
-        one('.sdock-ind',29,24,0);
-        one('#chatHdr .ch-pill',26,38,4);
-        one('#chatHdr .ch-back',28,30,4);
-        one('#chActs',26,36,4);
+        one('.sdock-glass',33,74,3.3);
+        one('#chatHdr .ch-pill',26,42,7);
+        one('#chatHdr .ch-back',28,52,4);
+        one('#chActs',26,51,5);
       }else{
         one('#sidebar',20,34,5);
-        one('#chatHdr',24,38,4);
+        one('#sideDock',31,63,6);
+        one('#chatHdr',24,38,8);
       }
       const top=typeof _spTopPage==='function'&&_spTopPage();
       if(top){
         watch(top.querySelector('.sp-page-hdr'),20,34,4);
-        watch(top.querySelector('.mx-nav'),30,38,4);
+        watch(top.querySelector('.mx-nav'),30,68,3.3);
       }
-      many($('mmFp'),'.fp-cap',30);
-      many($('mmFp'),'.fp-hd .fp-ib,#fpLyB',20,26);
+      many($('mmFp'),'.fp-cap',30,67,2.4);
+      many($('mmFp'),'.fp-hd .fp-ib,#fpLyB',20,45,2.4);
       many($('pxKara'),'.px-kara-x,.px-kara-ctl button:not(.px-kara-pp)',20,26);
     });
   }
@@ -272,6 +367,55 @@
   window._glassRefresh=refresh;
   media.addEventListener('change',refresh);
   refresh();
+})();
+
+// Блик движется только по кромке активного элемента. Нет постоянного цикла
+// отрисовки, измерений на каждом кадре и подписки на элементы переписки.
+(function(){
+  const path='.auth-field,.auth-nav,.side-dock,.sdock,.mx-nav,.fp-cap,.fp-hd .fp-ib,#fpLyB,'+
+    '.sb-search-wrap,.sb-hamburger,#sbStoryBtn,.sl-isl,.ch-pill,.ch-acts,.ch-back,#chatHdr,'+
+    '#pinnedBar,.inp-row,.mm-mini,.scroll-down-btn,.sp-page-hdr,#fabBtn';
+  const motion=matchMedia('(prefers-reduced-motion:reduce)');
+  let host=null,rect=null,x=0,y=0,raf=0;
+  function hide(){
+    if(!host)return;
+    cancelAnimationFrame(raf);raf=0;
+    host.style.removeProperty('--gl-x');
+    host.style.removeProperty('--gl-y');
+    host=null;rect=null;
+  }
+  function render(){
+    raf=0;
+    if(!rect?.width||!rect.height||!host?.isConnected){hide();return;}
+    host.style.setProperty('--gl-x',Math.round((x-rect.left)*100/rect.width)+'%');
+    host.style.setProperty('--gl-y',Math.round((y-rect.top)*100/rect.height)+'%');
+  }
+  function move(e){
+    if(!host)return;
+    x=e.clientX;y=e.clientY;
+    if(!raf)raf=requestAnimationFrame(render);
+  }
+  function enter(e){
+    if(motion.matches||document.body.matches('.glass-off,.glass-lo,.perf-noanim,.perf-noblur'))return;
+    let el=e.target.closest?.(path);
+    if(el?.matches('.ch-pill,.ch-acts')&&!_compactUI)el=$('chatHdr');
+    if(el===host)return;
+    hide();
+    if(!el||el.hasAttribute('data-mac-slot'))return;
+    host=el;
+    rect=el.getBoundingClientRect();
+    move(e);
+  }
+  const passive={passive:true,capture:true};
+  document.addEventListener('pointerover',e=>{if(e.pointerType==='mouse')enter(e);},passive);
+  document.addEventListener('pointerdown',enter,passive);
+  document.addEventListener('pointermove',move,passive);
+  document.addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')hide();},passive);
+  document.addEventListener('pointercancel',hide,passive);
+  document.addEventListener('pointerleave',hide);
+  addEventListener('blur',hide);
+  addEventListener('resize',hide);
+  motion.addEventListener('change',hide);
 })();
 
 // Тонировка независима от качества. Упрощённые режимы всегда сохраняют контраст.

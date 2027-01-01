@@ -1853,10 +1853,17 @@ body.lang-switching{opacity:.55;}
 
 /* ══ ЭКРАН ВХОДА: 3D-слон, жидкое стекло ══ */
 .username-overlay{display:flex;opacity:0;visibility:hidden;pointer-events:none;background:#0d1520;backdrop-filter:none;overflow-y:auto;overflow-x:hidden;align-items:flex-start;padding:24px 16px;transition:opacity .55s ease,visibility 0s linear .55s;}
-.username-overlay::before,.username-overlay::after{content:'';position:fixed;border-radius:50%;filter:blur(70px);pointer-events:none;z-index:0;}
-.username-overlay::before{width:420px;height:420px;left:-120px;top:-80px;background:rgba(51,144,236,.38);animation:authBlob 14s ease-in-out infinite alternate;}
-.username-overlay::after{width:380px;height:380px;right:-110px;bottom:-60px;background:rgba(90,169,248,.26);animation:authBlob 17s ease-in-out infinite alternate-reverse;}
-@keyframes authBlob{from{transform:translate(0,0) scale(1);}to{transform:translate(60px,40px) scale(1.15);}}
+/* Неподвижные слои света дают линзам опору даже без фоновой фотографии.
+   На странице входа нет постоянно работающего фильтра или цикла анимации. */
+.username-overlay{
+  --slon-light:
+    radial-gradient(ellipse 63% 73% at 52% 42%,#040f20ae 6%,#06122666 48%,transparent 84%),
+    radial-gradient(ellipse 95% 103% at 96% 129%,transparent 61%,#2fcfcc16 68%,#50d8ef6e 71%,#c6faff85 71.35%,#499ceb52 71.6%,#2735a312 79%,transparent 88%),
+    radial-gradient(ellipse 92% 95% at -6% -14%,#0d294b 23%,#0b62ad 52%,#3875d47a 66%,#80beff80 69%,#8defffbd 69.25%,#426bdd6b 69.8%,transparent 87%),
+    radial-gradient(ellipse 81% 85% at 108% 103%,#2060c9 8%,#124b89 37%,#04233d 63%,transparent 83%),
+    linear-gradient(142deg,#103b6e 1%,#061428 42%,#091331 74%,#180b37);
+  background:var(--slon-light);
+}
 .username-overlay:not(.show):not(.leaving){display:none;}
 .username-overlay.show{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .35s ease,visibility 0s;}
 .username-overlay.leaving{visibility:visible;}
@@ -1894,7 +1901,6 @@ body.app-entering .main,body.app-entering .sidebar{animation:appEnter .8s cubic-
 @keyframes appEnter{from{opacity:0;transform:scale(.97);}to{opacity:1;transform:none;}}
 @media(min-width:641px){.username-overlay{padding:40px 20px;}.auth-logo{width:220px;height:190px;margin-bottom:12px;}}
 @media(max-width:640px){.username-overlay .username-card{margin:0 auto;padding-top:max(8px,env(safe-area-inset-top));}.auth-logo{width:180px;height:150px;}}
-.username-overlay .username-card::before{content:'';position:absolute;left:50%;top:150px;width:300px;height:300px;margin-left:-150px;border-radius:50%;background:rgba(51,144,236,.22);filter:blur(60px);z-index:-1;pointer-events:none;}
 
 /* ══ ИСТОРИИ ══ */
 .st-strip{display:none;gap:4px;overflow-x:auto;overflow-y:hidden;padding:8px 8px 4px;scrollbar-width:none;flex-shrink:0;}
@@ -3481,10 +3487,10 @@ slon-rows,slon-rows>div{display:flow-root;}
   .sdock-ind{position:absolute;left:6px;top:5px;bottom:5px;width:calc((100% - 12px)/var(--tabs));border-radius:29px;pointer-events:none;
     transition:transform var(--drop-spring),opacity .16s;}
   .sdock-ind::before{content:'';position:absolute;inset:0;border-radius:inherit;
-    background:var(--g-selected);box-shadow:var(--g-selected-rim);}
+    background:var(--g-selected),var(--g-choice);box-shadow:var(--g-selected-rim);}
   .sdock.drag-page,.sdock.holding .sdock-ind{transition:none;}
-  .sdock.holding .sdock-ind{backdrop-filter:var(--lens,none);}
-  .sdock.holding .sdock-ind::before{box-shadow:var(--g-selected-rim),inset 0 0 0 1px #ffffff40,0 9px 16px #04173229;}
+  .sdock.holding .sdock-ind::before,.drop-drag::before{background-color:#ffffff14;}
+  .sdock.holding .sdock-ind::before{box-shadow:var(--g-selected-rim),inset 0 0 0 .6px #ffffff70,0 8px 17px #04173234;}
   .sdock.holding button.on .sdk-ico{transform:translateY(-2px) scale(1.19);}
   .sdock-page{position:absolute;inset:0;display:flex;padding:0 6px;transition:opacity .15s,transform .255s cubic-bezier(.2,.9,.25,1);}
   .sdock-page[inert]{opacity:0;pointer-events:none;}
@@ -3549,41 +3555,55 @@ slon-rows,slon-rows>div{display:flow-root;}
 .fo-btns .fo-go{background:var(--accent,#3390ec);color:#fff}
 .fo-btns button:disabled{opacity:.5}
 
-/* Материал капсул. Оттенок и степень матовости независимы от формы линзы. */
+/* Материал SLON. Кромка занимает одну точку, а цвет даёт фон под линзой.
+   У навигации более прозрачная оптика, тексту поверх ленты нужна матовость. */
 :root{
-  --g-edge-light:linear-gradient(115deg,#ffffff18,#ffffffa3 8%,#ffffff23 24%,#fff0 47%,#ffffff42 74%,#ffffff8c 92%,#ffffff12);
-  /* Геометрия поднятой капли дока. Ограничение в пикселях удерживает
-     отражение на кромке даже на высоком сайдбаре. */
-  --drop-flare:radial-gradient(ellipse 58% 22% at 36% 0%,#fff9,transparent);
-  --drop-film:linear-gradient(145deg,#fff3,#fff1 48%,#fff2);
-  --drop-rim:inset 0 1px 3px #fff8,inset 0 -3px 4px #b5edff5c;
-  --drop-lift:0 7px 12px #04173238;
-  --drop-spring:.43s cubic-bezier(.21,1.22,.3,1);
+  --g-edge-light:
+    linear-gradient(180deg,#ffffff55,transparent 5px,transparent calc(100% - 6px),#ffffff40),
+    linear-gradient(115deg,#faffff93,#ffffff0f 19%,#ffffff17 67%,#ffffff68 96%,#ffffff15);
+  --drop-flare:radial-gradient(ellipse 48% 4.5px at 26% -2px,#ffffff70,transparent);
+  --drop-film:linear-gradient(150deg,#ffffff12,#ffffff05 54%,#ffffff0b);
+  --drop-rim:inset .35px .7px .75px #ffffff24,inset -.3px -.6px .7px #ffffff18,
+    inset 0 0 4px #ffffff0f,inset 0 -1.5px 3px #0000000c;
+  --drop-lift:0 1px 3px #00000010,0 6px 18px -4px #02071136;
+  --drop-spring:.46s cubic-bezier(.17,1.19,.32,1);
 }
 body{
-  --g-blur:5px;--g-sat:1.25;--g-tint:calc(22% + var(--g-density,42%) * .72);
+  --g-blur:7px;--g-sat:1.38;--g-tint:calc(13% + var(--g-density,42%) * .74);
   --g-filter:blur(var(--g-blur)) saturate(var(--g-sat));
-  --g-active:color-mix(in srgb,var(--accent) 34%,white);
-  --g-rim:var(--drop-rim),0 0 0 .5px #060e1759;
+  --g-active:color-mix(in srgb,var(--accent) 62%,white);
+  --g-rim:var(--drop-rim),0 0 0 .5px #07101a33;
   --g-sh:var(--drop-lift);
-  --drop-color:color-mix(in srgb,var(--accent) 22%,transparent);
-  --g-selected:var(--drop-flare),var(--drop-film),linear-gradient(var(--drop-color) 0 0);
+  --g-selected:var(--drop-flare),var(--drop-film);
   --g-sheen:var(--g-selected);
-  --g-selected-rim:var(--drop-rim),var(--drop-lift);
+  --g-selected-rim:inset 0 1px 1px #ffffff51,inset 0 -1px 1px #ffffff3d,
+    inset 0 0 5px #ffffff21,0 1px 1px #0d172224,0 4px 9px #06163018;
+  --g-choice:color-mix(in srgb,var(--text1) 15%,transparent);
 }
 body:is([data-theme="light"],[data-theme="liketg"],[data-theme="arctic"]){
-  --g-tint:calc(30% + var(--g-density,42%) * .65);
-  --g-rim:var(--drop-rim),0 0 0 .5px #10183035;
-  --g-sh:0 7px 12px #17314822;
-  --g-active:color-mix(in srgb,var(--accent) 38%,#002457);
-  --g-edge-light:linear-gradient(125deg,#ffffff84,#fff 8%,#ffffff3b 38%,#ffffffb0 79%,#fff 92%,#ffffff40);
+  --g-tint:calc(32% + var(--g-density,42%) * .61);
+  --g-rim:inset 0 1px 1px #ffffffcf,inset 0 -1px 1px #ffffff77,0 0 0 .55px #29446522;
+  --g-sh:0 2px 4px #1e304011,0 6px 18px -4px #152c4925;
+  --g-active:color-mix(in srgb,var(--accent) 64%,#002056);
+  --g-choice:color-mix(in srgb,var(--accent) 12%,#ffffff85);
+  --g-edge-light:linear-gradient(165deg,#fff,#ffffff30 42%,#fff6 78%,#fff);
 }
 body :is(#sidebar,.sp-card,.px-sheet-card,.slcf-box,.mbox,.sl-isl.open,.hb-menu,.sp-menu,.ch-dropdown,.rx-box.full,#chatCtxMenu,#emojiPanel){
-  --g-sheen:radial-gradient(ellipse 58% 14px at 36% 0%,#fff9,transparent),var(--drop-film),linear-gradient(color-mix(in srgb,var(--accent) 8%,transparent) 0 0);
+  --g-sheen:radial-gradient(ellipse 68% 52% at 4% 0%,#ffffff08,transparent),linear-gradient(138deg,#ffffff0a,#ffffff01);
 }
-/* Вернуть пропорции капли в дочерних элементах высокой панели. */
-body #sidebar :is(.sp-page-hdr,.sp-topbar,.mx-nav,.sb-search-wrap,.sb-hamburger,#sbStoryBtn,.px-track,.mx-tile,.mx-card,#fabBtn,.fab-menu-item,.contacts-panel-hdr){
+body #sidebar :is(.sp-page-hdr,.sp-topbar,.mx-nav,.side-dock,.sb-search-wrap,.sb-hamburger,#sbStoryBtn,.px-track,.mx-tile,.mx-card,#fabBtn,.fab-menu-item,.contacts-panel-hdr){
   --g-sheen:var(--g-selected);
+}
+body:not(.glass-lo,.glass-off,.perf-noblur) :is(.sdock-glass,.mx-nav,.side-dock,.fp-cap,.fp-hd .fp-ib,#fpLyB,.auth-field,.auth-hello,.px-track){
+  --g-tint:calc(8% + var(--g-density,42%) * .52);
+  --g-filter:blur(4px) saturate(1.42);
+}
+body:not(.glass-lo,.glass-off,.perf-noblur):is([data-theme="light"],[data-theme="liketg"],[data-theme="arctic"]) :is(.sdock-glass,.side-dock,.mx-nav){
+  --g-tint:calc(24% + var(--g-density,42%) * .62);
+}
+body:not(.glass-lo,.glass-off,.perf-noblur) :is(.inp-row,.ch-pill,.ch-back,.ch-acts,#pinnedBar,#chatHdr){
+  --g-filter:blur(8px) saturate(1.3);
+  --g-tint:calc(26% + var(--g-density,42%) * .7);
 }
 body.glass-lo{--g-blur:4px;--g-sat:1.1;--g-tint:calc(55% + var(--g-density,42%) * .4);}
 body:is(.glass-off,.perf-noblur){--g-tint:96%;--g-filter:none;}
@@ -3599,7 +3619,7 @@ body:is(.glass-off,.perf-noblur,.glass-lo) [style*="--lens"]{--lens:var(--g-filt
 body :is(.sdock-glass,#chatPane .inp-row,#pinnedBar.pinned-bar,#chatPane .reply-bar,.scroll-down-btn,
     .mm-mini,.toast,.msg-menu-popup,.sp-menu,.hb-menu,.route-menu,#chatPane .emoji-panel,
     .sp-topbar.solid,.fab-menu-item,#typing.show,#reconBanner.show,#fabBtn,
-    .sb-search-wrap,.sb-hamburger,#sbStoryBtn,.sl-isl,.mx-nav,.mini-call,.sp-page-hdr,.px-sheet-card,
+    .sb-search-wrap,.sb-hamburger,#sbStoryBtn,.sl-isl,.mx-nav,.side-dock,.mini-call,.sp-page-hdr,.px-sheet-card,
     .ci-hdr,.contacts-panel-hdr,#chatCtxMenu.show,#rxBox.show,.ch-dropdown.show,
     .auth-glass,.auth-field,.slcf-box,.modal .mbox,.prof-id-pill,.prof-av2-cam,.px-track,
     .st-ib,.st-cap,.st-emoji.show,.st-v-cap,.call-peer-mute,.cs-x-btn,.cs-type-pill,.st-v-nav,.vr-mini,
@@ -3612,7 +3632,7 @@ body :is(.sdock-glass,#chatPane .inp-row,#pinnedBar.pinned-bar,#chatPane .reply-
 }
 body #chatPane .inp-row{border:0!important;}
 /* На ярком отражении второстепенные подписи должны оставаться различимыми. */
-body :is(#chatHdr,.inp-row,.sb-search-wrap,.mx-nav,.sdock,.mm-mini,.sl-isl,.ci-tabs,.px-tabs){
+body :is(#chatHdr,.inp-row,.sb-search-wrap,.mx-nav,.side-dock,.sdock,.mm-mini,.sl-isl,.ci-tabs,.px-tabs){
   --text2:color-mix(in srgb,var(--text1) 84%,var(--bg1));
 }
 #pinnedBar .pin-lbl,#chatHdr .ch-status:not(.off,.is-np){color:var(--g-active);}
@@ -3651,8 +3671,10 @@ body :is(.st-emoji:not(.show),.fx-who:not(.show),.cbtn:is(.end,.on,.screen-activ
 /* В повторяющихся карточках и сообщениях рисуем оптику без отдельного
    слоя размытия на каждую строку. */
 body :is(.date-separator span,.sp-card,.mx-card,.mx-tile,.mx-imp,.fam-lt-b){
-  background:var(--g-sheen),color-mix(in srgb,var(--bg2) var(--g-tint),transparent);
-  box-shadow:var(--g-rim);border-color:transparent;
+  background:linear-gradient(145deg,#ffffff0b,#ffffff02),
+    color-mix(in srgb,var(--bg3) 67%,transparent);
+  box-shadow:inset 0 1px 0 #ffffff14,inset 0 0 0 .5px #8696a517;
+  border-color:transparent;
 }
 body .date-separator span{color:var(--text1);}
 body :is(.date-separator span,.sp-card,.mx-card,.mx-tile,.mx-imp){position:relative;}
@@ -3723,39 +3745,46 @@ body .sp-page,body .sp-base{
 #sidebar .sp-page .mx-nav{border-radius:32px;}
 @media(min-width:641px){
   .sp-page-hdr{position:relative;}
-  body #sidebar{--side-color:color-mix(in srgb,var(--accent) 6%,var(--bg2));
+  body #sidebar{--side-color:color-mix(in srgb,var(--accent) 2%,var(--bg2));
     background:var(--g-sheen),color-mix(in srgb,var(--side-color) var(--g-tint),transparent)!important;}
   .app>.main{background:
     radial-gradient(ellipse 36% 80% at 1% 3%,color-mix(in srgb,var(--accent) 25%,transparent),transparent 85%),
     radial-gradient(ellipse 39% 48% at 7% 97%,color-mix(in srgb,var(--accent) 10%,transparent),transparent 78%),
     radial-gradient(ellipse 44% 60% at 86% 89%,color-mix(in srgb,var(--accent) 12%,transparent),transparent 78%);}
-  #chatPane .msgs{mask-image:linear-gradient(to bottom,transparent 0,#000 63px,#000 calc(100% - 34px),transparent);}
   body #sidebar.mx-fullscreen-active{-webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:var(--bg1)!important;}
 }
 @media(max-width:640px){
   #sidebar .sb-search{padding-inline:12px;gap:8px;}
   #sidebar .sb-inp{min-height:40px;min-width:0;}
 }
+/* Скролл остаётся виден сквозь стекло, но буквы не попадают в просветы
+   между шапкой, закрепом и баннером. Работает и при любом размере шрифта. */
+#chatPane .msgs{
+  --glass-stop:var(--notice-top);
+  mask-image:linear-gradient(to bottom,transparent,#0003 calc(var(--glass-stop) - 16px),
+    transparent calc(var(--glass-stop) - 6px),#000 calc(var(--glass-stop) + 5px),#000 calc(100% - 33px),transparent);
+}
+#chatPane :is(.pinned-bar,.recon-banner,.gc-join-bar).show~.msgs{--glass-stop:calc(var(--notice-top) + 52px);}
+#chatPane .pinned-bar.show~:is(.recon-banner,.gc-join-bar).show~.msgs{--glass-stop:calc(var(--notice-top) + 104px);}
 /* Кромка лежит внутри радиуса. У микрофона ::after занят перечёркиванием. */
 @supports(mask-composite:exclude){
   .sdock-glass::before,.sdock-ind::after,
-  .sb-search-wrap::after,.sb-hamburger::after,#sbStoryBtn::after,.sl-isl::after,.mx-nav::after,
+  .sb-search-wrap::after,.sb-hamburger::after,#sbStoryBtn::after,.sl-isl::after,.mx-nav::after,.side-dock::after,
   #pinnedBar::after,.ch-dropdown.show::after,.sp-page-hdr::after,
   :is(.ci-hdr,.contacts-panel-hdr,.sp-topbar.solid,.sp-menu.show,.hb-menu.show,#chatCtxMenu.show,.route-menu,
     .fp-cap,.mx-fp .fp-hd .fp-ib,#fpLyB,.px-kara-x,.px-kara-ctl button:not(.px-kara-pp),.fab-menu-item,.px-sheet-card,#fabBtn,.mini-call,
     #typing.show,.scroll-down-btn.show,#replyBar,#reconBanner.show,#emojiPanel.show,.toast,#rxBox.show,
     .msg-menu-popup,.slcf-box,.mbox,.auth-glass,.auth-field,.prof-id-pill,.prof-av2-cam,.px-track,
-    .date-separator span,.sp-card,.mx-card,.mx-tile,.mx-imp,
     .gc-incoming,.gc-join-bar.show,.gc-top-btn,.gc-b:not(.on,.gc-b-end,.gc-b-big),
     .st-ib,.st-v-cap,.st-emoji.show,.call-peer-mute,.cs-x-btn,.cs-type-pill,.st-v-nav,.vr-mini,.lt-badge,.fx-who.show,.fam-lt-b,.sc-pill,.sc-tr)::after,
   .cbtn:not(.end,.on,.screen-active)::before,.vid-overlay-btn:not(.end,.active-off,.screen-active)::before,
   .ch-pill::after,.chat-hdr .ch-back::after,.chat-hdr .ch-acts::after,.inp-row::after,.mm-mini::after{
     content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;padding:1px;
-    background:var(--g-edge-light);mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;}
+    background:radial-gradient(ellipse 95px 54px at var(--gl-x,50%) var(--gl-y,-130px),#fffffff5,transparent),var(--g-edge-light);mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;}
   @media(min-width:641px){
     #sidebar::before,#chatHdr::after{
       content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;padding:1px;z-index:5;
-      background:var(--g-edge-light);mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;}
+      background:radial-gradient(ellipse 95px 54px at var(--gl-x,50%) var(--gl-y,-130px),#fffffff5,transparent),var(--g-edge-light);mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;}
     .chat-hdr .ch-acts::after,.ch-pill::after,.chat-hdr .ch-back::after,#sidebar.mx-fullscreen-active::before{content:none;}
   }
 }
@@ -3764,46 +3793,132 @@ body:is(.glass-off,.perf-noblur) *,body:is(.glass-off,.perf-noblur) *::before,bo
   .sdock,.sdock *,.sidebar,.nav-shade,#chatPane.chat,.mm-mini,.sp-panel,.sp-page,.contacts-panel{transition:none!important;animation:none!important;}
 }
 
+/* WebKit. Преломляется единственная подложка с фрагментом фона.
+   clip-path ограничивает уже смещённые пиксели исходным радиусом. */
+body [data-lens-src]{isolation:isolate;}
+body #chatHdr.chat-hdr[data-lens-src]::before,
+body [data-lens-src]:not(.auth-nav)::before,body #authTabs[data-lens-src]::after{
+  content:'';pointer-events:none;position:absolute;inset:0;z-index:-2;
+  border-radius:inherit;clip-path:inset(0 round var(--proj-radius));
+  padding:0;mask:none;background-image:var(--proj-art);background-repeat:no-repeat;
+  background-size:var(--proj-size);background-position:var(--proj-offset);
+  filter:blur(1.65px) var(--proj-filter);opacity:.56;
+}
+body [data-lens-src="photo"]::before,body #chatHdr[data-lens-src="photo"]::before{opacity:.30;}
+body #authTabs[data-lens-src]::before{z-index:-1;}
+/* Одна геометрия у бокового дока, его версии в AppKit и вкладок входа. */
+.side-dock{display:none;}
+@media(min-width:641px){
+  body #sidebar>.side-dock:not([hidden]){
+    position:absolute;display:flex;bottom:10px;left:10px;right:10px;z-index:44;
+    height:61px;border-radius:31px;padding:5px;isolation:isolate;
+  }
+  .side-dock button{
+    border:0;background:none;cursor:pointer;flex:1 1 0;min-width:0;border-radius:26px;color:var(--text1);
+    display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;
+    font-size:11px;line-height:1.1;font-weight:500;
+  }
+  .side-dock button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;}
+  .side-dock button svg{width:21px;height:21px;transition:transform .28s cubic-bezier(.2,1.25,.3,1);}
+  .side-dock button.on .sdk-solid{fill:currentColor;}
+  .side-dock button.on{color:var(--g-active);font-weight:650;}
+  .side-dock button:hover svg{transform:scale(1.09);}
+  body #sidebar>.fab-wrap{bottom:83px;}
+  body #sidebar :is(#sbList,#contactsPanelBody,#spScroll){
+    padding-bottom:90px;scroll-padding-bottom:90px;
+    mask-image:linear-gradient(black calc(100% - 91px),#0007 calc(100% - 68px),#0005);
+  }
+}
+body :is(.side-dock,.sdock,.mx-nav) button{transition:color .18s,transform .22s;}
+body:not([data-theme="arctic"],[data-theme="light"],[data-theme="liketg"]) :is(.side-dock,.sdock,.mx-nav) button{
+  text-shadow:0 1px 3px #03081466;
+}
+body:not([data-theme="arctic"],[data-theme="light"],[data-theme="liketg"]) :is(.side-dock,.sdock,.mx-nav) button.on{
+  color:color-mix(in srgb,var(--accent) 40%,white);
+  text-shadow:0 1px 4px #0107139c;
+}
+body :is(.side-dock,.sdock,.mx-nav,.auth-nav) button:focus-visible{
+  outline:2px solid var(--accent);outline-offset:-3px;
+}
+body :is(.sdock-ind,.mx-nav,.side-dock,.auth-nav)::before{
+  box-shadow:var(--g-selected-rim),inset 0 0 0 .5px #ffffff1c;
+}
+body .auth-nav{
+  display:flex;position:relative;border-radius:26px;isolation:isolate;width:100%;
+  height:48px;padding:4px;margin:0 auto 22px;border:0;
+}
+body .auth-nav[hidden]{display:none;}
+body .auth-nav button{
+  flex:1 1 0;min-width:0;cursor:pointer;border:none;border-radius:22px;background:transparent;
+  color:#dae8fc;font:500 15px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+  transition:color .2s;
+}
+body .auth-nav button.on{color:white;font-weight:620;}
+body .auth-nav::before{background-color:#c9e2ff36;}
+@media(min-height:640px){
+  .username-overlay #authCard:has(>#authTabs:not([hidden])){margin-top:max(4px,calc(50dvh - 322px));}
+  .mac-slon .username-overlay #authCard:has(>#authTabs:not([hidden])){margin-top:max(4px,calc(50dvh - 303px));}
+}
+.auth-brand{font:730 32px/1.2 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;letter-spacing:-1.35px;margin:0 auto 24px;}
+.username-overlay .auth-logo-simple{width:100%;height:92px;margin:0 auto 12px;}
+.username-overlay .auth-logo-simple img{width:84px;height:84px;border-radius:22px;}
+.username-overlay .auth-forgot{margin:14px 10px 18px;}
+.username-overlay .auth-field{height:49px;margin-bottom:12px;}
+.username-overlay .auth-field .username-inp::placeholder{color:#c8d6e8c7;}
+.username-overlay .auth-lang{margin-top:18px;}
+.username-overlay .auth-alt:is(.auth-apk,.auth-exe){margin:14px auto 0;}
+.username-overlay .auth-link{color:#9fd5ff;}
+.username-overlay .username-btn{height:49px;font-weight:620;box-shadow:inset 0 1px 1px #ffffff54,0 6px 20px #061e502b;}
+@media(max-height:690px){
+  .username-overlay .auth-logo-simple{height:64px;margin-bottom:6px;}
+  .username-overlay .auth-logo-simple img{width:60px;height:60px;border-radius:16px;}
+  .auth-brand{font-size:26px;margin-bottom:15px;}
+  body .auth-nav{margin-bottom:14px;}
+  .username-overlay{padding-block:16px;}
+}
+
 /* Сегменты одной ширины. Двигается только фон, иконки и текст
    остаются резкими. На старых движках остаётся заливка выбранной кнопки. */
 :is(.ci-tabs,.px-tabs){position:relative;border-radius:24px;isolation:isolate;}
 :is(.ci-tabs,.px-tabs) button{min-width:0;border-radius:22px;}
-:is(.mx-nav,.ci-tabs,.px-tabs)>button:is(.sel,.on){
-  background:var(--g-selected);box-shadow:var(--g-selected-rim);}
+:is(.mx-nav,.side-dock,.auth-nav,.ci-tabs,.px-tabs)>button:is(.sel,.on){
+  background:var(--g-selected),var(--g-choice);box-shadow:var(--g-selected-rim);}
 @supports selector(:has(*)){
-  :is(.mx-nav,.ci-tabs,.px-tabs){--drop-count:3;--drop-pad:4px;--drop-gap:4px;--drop-at:0;
+  :is(.mx-nav,.side-dock,.auth-nav,.ci-tabs,.px-tabs){--drop-count:3;--drop-pad:4px;--drop-gap:4px;--drop-at:0;
     touch-action:pan-y;user-select:none;-webkit-user-select:none;}
+  .side-dock{--drop-pad:5px;--drop-gap:0px;--drop-count:4;}
+  .auth-nav{--drop-pad:4px;--drop-gap:0px;--drop-count:2;}
   .mx-nav{--drop-pad:6px;--drop-gap:0px;isolation:isolate;}
   :is(.ci-tabs,.px-tabs):has(>button:nth-child(2):last-child){--drop-count:2;}
   :is(.ci-tabs,.px-tabs):has(>button:nth-child(4)){--drop-count:4;}
-  :is(.mx-nav,.ci-tabs,.px-tabs):has(>button:nth-child(2):is(.on,.sel)){--drop-at:1;}
-  :is(.mx-nav,.ci-tabs,.px-tabs):has(>button:nth-child(3):is(.on,.sel)){--drop-at:2;}
-  :is(.ci-tabs,.px-tabs):has(>button:nth-child(4).sel){--drop-at:3;}
+  :is(.mx-nav,.side-dock,.auth-nav,.ci-tabs,.px-tabs):has(>button:nth-child(2):is(.on,.sel)){--drop-at:1;}
+  :is(.mx-nav,.side-dock,.auth-nav,.ci-tabs,.px-tabs):has(>button:nth-child(3):is(.on,.sel)){--drop-at:2;}
+  :is(.side-dock,.ci-tabs,.px-tabs):has(>button:nth-child(4):is(.sel,.on)){--drop-at:3;}
   /* Без подарков в профиле видны только стена и публикации. */
   .px-tabs:has(>button:nth-child(2)[hidden]){--drop-count:2;}
   .px-tabs:has(>button:nth-child(2)[hidden]+button.sel){--drop-at:1;}
-  :is(.mx-nav,.ci-tabs,.px-tabs)>button:is(.sel,.on){background:none;box-shadow:none;}
-  :is(.mx-nav,.ci-tabs,.px-tabs)::before{
+  :is(.mx-nav,.side-dock,.auth-nav,.ci-tabs,.px-tabs)>button:is(.sel,.on){background:none;box-shadow:none;}
+  :is(.mx-nav,.side-dock,.auth-nav,.ci-tabs,.px-tabs)::before{
     content:'';position:absolute;z-index:-1;pointer-events:none;left:var(--drop-pad);top:4px;bottom:4px;
     width:calc((100% - 2 * var(--drop-pad) + var(--drop-gap)) / var(--drop-count) - var(--drop-gap));
-    border-radius:32px;background:var(--g-selected);box-shadow:var(--g-selected-rim);
+    border-radius:32px;background:var(--g-selected),var(--g-choice);box-shadow:var(--g-selected-rim);
     transform:translate3d(calc(var(--drop-at) * (100% + var(--drop-gap))),0,0);
     transition:transform var(--drop-spring);
   }
-  .mx-nav::before{top:5px;bottom:5px;}
-  :is(.mx-nav,.px-tabs,.ci-tabs).drop-drag::before{transition:none;transform:translate3d(calc(var(--drop-at) * (100% + var(--drop-gap))),0,0) scale(var(--drop-stretch),1.09);}
-  :is(.mx-nav,.px-tabs,.ci-tabs).drop-drag button{color:var(--text1);}
-  :is(.mx-nav,.px-tabs,.ci-tabs).drop-drag button.drop-over{color:var(--g-active);}
-  :is(.mx-nav,.px-tabs,.ci-tabs).drop-drag button.drop-over svg{transform:translateY(-2px) scale(1.16);}
+  :is(.side-dock,.mx-nav)::before{top:5px;bottom:5px;}
+  :is(.mx-nav,.side-dock,.auth-nav,.px-tabs,.ci-tabs).drop-drag::before{transition:none;transform:translate3d(calc(var(--drop-at) * (100% + var(--drop-gap))),0,0) scale(var(--drop-stretch),1.09);}
+  :is(.mx-nav,.side-dock,.auth-nav,.px-tabs,.ci-tabs).drop-drag button{color:var(--text1);}
+  :is(.mx-nav,.side-dock,.auth-nav,.px-tabs,.ci-tabs).drop-drag button.drop-over{color:var(--g-active);}
+  :is(.mx-nav,.side-dock,.auth-nav,.px-tabs,.ci-tabs).drop-drag button.drop-over svg{transform:translateY(-2px) scale(1.16);}
 }
 /* В прокручиваемых рядах ширина каждой капли определяется самой кнопкой. */
 body :is(.sb-folders .sb-ftab,.mx-chips button,.look-page .lk-tabs button){border-radius:24px;}
 body :is(.sb-folders .sb-ftab.sel,.mx-chips button.on,.look-page .lk-tabs button[aria-pressed=true],.look-page #lkTools button[aria-pressed=true]){
-  background:var(--g-selected);box-shadow:var(--drop-rim);color:var(--g-active);}
+  background:var(--g-selected),var(--g-choice);box-shadow:var(--drop-rim);color:var(--g-active);}
 @media(prefers-reduced-motion:reduce){
-  :is(.mx-nav,.ci-tabs,.px-tabs)::before{transition:none;}
+  :is(.mx-nav,.side-dock,.auth-nav,.ci-tabs,.px-tabs)::before{transition:none;}
 }
-body.perf-noanim :is(.mx-nav,.ci-tabs,.px-tabs)::before{transition:none;}
+body.perf-noanim :is(.mx-nav,.side-dock,.auth-nav,.ci-tabs,.px-tabs)::before{transition:none;}
 
 /* «печатает…» — над парящим полем ввода, а не под ним */
 #chatPane .typing-wrap{position:absolute!important;left:0;right:0;margin:0 auto!important;z-index:5;pointer-events:none;

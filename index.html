@@ -13,7 +13,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>SLON Messenger</title>
-<link rel="stylesheet" href="style.css?v=172c">
+<link rel="stylesheet" href="style.css?v=173a">
 
 </head>
 <body data-theme="dark">
@@ -81,12 +81,16 @@
 <div class="username-overlay" id="usernameOverlay">
   <div class="username-card" id="authCard">
     <!-- Логотип SLON (без 3D и частиц — открывается мгновенно) -->
-    <div class="auth-logo auth-logo-simple" id="authLogo"><img src="icons/icon-192.png" alt="SLON" draggable="false"></div>
+    <div class="auth-logo auth-logo-simple"><img src="icons/icon-192.png" alt="SLON" draggable="false"></div>
+
+    <h1 class="auth-brand">SLON</h1>
+    <nav id="authTabs" class="auth-glass auth-nav" aria-label="Аккаунт">
+      <button type="button" class="on" aria-pressed="true" aria-controls="authLogin" onclick="_authSwitch('login')">Вход</button>
+      <button type="button" aria-pressed="false" aria-controls="authRegister" onclick="_authSwitch('reg')">Регистрация</button>
+    </nav>
 
     <!-- ══ ВХОД ══ -->
     <div id="authLogin" class="auth-sec">
-      <div class="auth-glass auth-hello"><h1>SLON</h1><p>С возвращением! Введи юзернейм и пароль.</p></div>
-      <div class="auth-h">Вход</div>
       <label class="auth-field"><span class="auth-at">@</span>
         <input class="username-inp" id="loginUsernameInp" placeholder="Юзернейм" maxlength="20"
           autocomplete="username" autocapitalize="none" spellcheck="false"
@@ -97,16 +101,13 @@
           autocomplete="current-password"
           onkeydown="if(event.key==='Enter')doLogin()"></label>
       <div class="username-error" id="loginError" style="display:none"></div>
-      <div class="auth-alt">Нет аккаунта? <a href="#" class="auth-link" onclick="_authSwitch('reg');return false">Зарегистрироваться</a></div>
+      <button class="username-btn" onclick="doLogin()">Войти</button>
       <div class="auth-alt auth-apk"><a href="#" class="auth-link" onclick="downloadAndroidApp();return false">Скачать SLON для Android</a></div>
       <div class="auth-alt auth-exe"><a href="#" class="auth-link" onclick="downloadWindowsApp();return false">Скачать SLON для Windows</a></div>
-      <button class="username-btn" onclick="doLogin()">Войти</button>
     </div>
 
     <!-- ══ РЕГИСТРАЦИЯ ══ -->
     <div id="authRegister" class="auth-sec" style="display:none">
-      <div class="auth-glass auth-hello"><h1>Добро пожаловать</h1><p>Выбери юзернейм и придумай пароль.</p></div>
-      <div class="auth-h">Регистрация</div>
       <label class="auth-field"><span class="auth-at">@</span>
         <input class="username-inp" id="regUsernameInp" placeholder="Юзернейм" maxlength="20"
           autocomplete="username" autocapitalize="none" spellcheck="false"
@@ -122,7 +123,6 @@
           autocomplete="new-password"
           onkeydown="if(event.key==='Enter')doRegister()"></label>
       <div class="username-error" id="regError" style="display:none"></div>
-      <div class="auth-alt">Уже есть аккаунт? <a href="#" class="auth-link" onclick="_authSwitch('login');return false">Войти</a></div>
       <button class="username-btn" onclick="doRegister()">Далее</button>
     </div>
 
@@ -935,9 +935,9 @@
 <script src="js/screen-quality.js"></script>
 <script src="js/halloween.js?v=1.7.2"></script>
 <script src="js/now-playing.js"></script>
-<script src="js/dock.js?v=172c"></script>
+<script src="js/dock.js?v=173a"></script>
 <script src="js/failover.js?v=1.7.1"></script>
-<script src="js/glass.js?v=172c"></script>
+<script src="js/glass.js?v=173a"></script>
 <script src="js/winter.js?v=1.7.1"></script>
 <script src="js/legal.js"></script>
 <script src="js/contact-share.js?v=1.7.1"></script>

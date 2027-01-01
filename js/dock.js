@@ -21,7 +21,28 @@
     main:[['chats','Чаты'],['contacts','Контакты'],['music','Музыка'],['settings','Настройки']],
     music:[['home','Главная'],['search','Поиск'],['lib','Медиатека']]
   };
-  let dock=null,page='main',active='chats';
+  let side=null,dock=null,page='main',active='chats';
+  // На большом экране та же навигация остаётся внутри боковой панели.
+  // При открытии медиатеки её место занимает собственный док музыки.
+  function sideSync(){
+    if(!side){
+      side=document.createElement('nav');
+      side.id='sideDock';side.className='side-dock';side.setAttribute('aria-label','Разделы');
+      side.innerHTML=PAGES.main.map(([k,t])=>`<button type="button" data-k="${k}" onclick="_dockTap('main','${k}')">${ICO[k]}<span>${t}</span></button>`).join('');
+      document.getElementById('sidebar').appendChild(side);
+      window._glassRefresh?.();
+    }
+    const st=state();
+    const key=st?.p==='main'&&!document.getElementById('arcPanel')?.classList.contains('open')?st.k:'';
+    if(side.hidden!==!key)side.hidden=!key;
+    if(side.dataset.current===key)return;
+    side.dataset.current=key;
+    for(const b of side.children){
+      const selected=b.dataset.k===key;
+      b.classList.toggle('on',selected);
+      b.setAttribute('aria-current',selected?'page':'false');
+    }
+  }
   function build(){
     dock=document.createElement('nav');dock.id='sDock';dock.className='sdock off';dock.setAttribute('aria-label','Разделы');
     dock.innerHTML='<div class="sdock-glass"></div><div class="sdock-ind"></div>'+
@@ -76,14 +97,14 @@
     if(document.getElementById('contactsPanel')?.classList.contains('show'))return {p:'main',k:'contacts'};
 
     const sb=document.getElementById('sidebar');
-    if(sb&&!sb.classList.contains('open'))return null;                       // открыт чат — дока нет
+    if(mob()&&sb&&!sb.classList.contains('open'))return null;                       // открыт чат — дока нет
 
     return {p:'main',k:'chats'};
   }
   let lastAvatar=null;
   function sync(){
     frame=0;
-    if(!mob()){if(dock)dock.classList.add('off');return;}
+    if(!mob()){if(dock)dock.classList.add('off');sideSync();return;}
     if(!dock)build();
     const st=state();
     dock.classList.toggle('off',!st);
@@ -111,7 +132,7 @@
   }
   // Наблюдаем только за корнями экранов. Изменения текста и таймера песни сюда не попадают.
   const screens=new MutationObserver(schedule);
-  for(const id of ['sidebar','usernameOverlay','callScreen','contactsPanel','spPanel']){
+  for(const id of ['sidebar','usernameOverlay','callScreen','contactsPanel','spPanel','arcPanel']){
     const el=document.getElementById(id);
     if(el)screens.observe(el,{attributes:true,attributeFilter:['class'],childList:id==='spPanel'});
   }
@@ -211,12 +232,28 @@
   }
 })();
 
+// Переключатель остаётся на месте, пока меняется содержимое формы.
+(function(){
+  const strip=document.getElementById('authTabs'),login=document.getElementById('authLogin'),reg=document.getElementById('authRegister');
+  if(!strip||!login||!reg)return;
+  function update(){
+    strip.hidden=login.style.display==='none'&&reg.style.display==='none';
+    for(const b of strip.children){
+      const on=document.getElementById(b.getAttribute('aria-controls')).style.display!=='none';
+      b.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));
+    }
+  }
+  const observer=new MutationObserver(update);
+  for(const form of [login,reg])observer.observe(form,{attributes:true,attributeFilter:['style']});
+  update();
+})();
+
 // Вкладки музыки на ПК, профиля и кошелька. Двигаем только отражение,
 // содержимое переключаем один раз при отпускании. Все координаты берём
 // из одного снимка кнопок: CSS zoom и скрытая вкладка подарков учтены.
 (function(){
   if(!CSS.supports('selector(:has(*))'))return;
-  const strips='.mx-nav,.px-tabs,.ci-tabs';
+  const strips='.mx-nav,.px-tabs,.ci-tabs,.side-dock,.auth-nav';
   let drag=null,suppressed=null;
   function move(){
     const d=drag;if(!d)return;

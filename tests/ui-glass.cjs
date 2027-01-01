@@ -25,8 +25,30 @@ module.exports=async function checkGlass(page,{shot,mobile}){
   };
   await read(()=>_glassSet('max'));
   await check(mobile?'.sdock-glass':'#sidebar','.sb-search-wrap','#fabBtn');
+  if(!mobile) {
+    await check('#sideDock');
+    // Один док в пределах боковой панели. Последняя строка не закрыта.
+    assert(await read(()=>{
+      const sb=$('sidebar').getBoundingClientRect(),d=$('sideDock').getBoundingClientRect();
+      const list=$('sbList');list.scrollTo({top:list.scrollHeight,behavior:'instant'});
+      return d.left>=sb.left && d.right<=sb.right && d.bottom<=sb.bottom &&
+        list.lastElementChild.getBoundingClientRect().bottom<=d.top;
+    }),'sidebar dock covers last chat');
+    await read(()=>$('sbList').scrollTo({top:0,behavior:'instant'}));
+    const dock=page.locator('#sideDock');
+    for(const k of ['contacts','settings','chats']){
+      await dock.locator('[data-k="'+k+'"]').click({timeout:3000});
+      await settle();
+      assert.equal(await dock.locator('button.on').getAttribute('data-k'),k);
+      const offset=await dock.evaluate(el=>{
+        const s=getComputedStyle(el,'::before'),b=el.querySelector('button.on');
+        return Math.abs(parseFloat(s.left)+new DOMMatrix(s.transform).m41-b.offsetLeft)+Math.abs(parseFloat(s.width)-b.offsetWidth);
+      });
+      assert(offset<2,'offset at '+k+': '+offset);
+    }
+  }
   await read(()=>{$('usernameOverlay').classList.add('show');});
-  await check('#authLogin .auth-glass','#authLogin .auth-field');
+  await check('#authTabs','#authLogin .auth-field');
   await shot(page,'login');
   assert(await read(()=>{
     const s=getComputedStyle(document.querySelector('.auth-glass'));
@@ -37,6 +59,23 @@ module.exports=async function checkGlass(page,{shot,mobile}){
     sample.remove();
     return ref.includes('radial-gradient')&&s.backgroundImage.startsWith(ref);
   }),'glass uses the dock droplet highlight');
+  const account=page.locator('#authTabs');
+  const start=await account.boundingBox();
+  await account.locator('button').last().click();
+  await settle();
+  assert(await page.locator('#authRegister').isVisible());
+  assert.equal(await account.locator('button.on').getAttribute('aria-controls'),'authRegister');
+  const changed=await account.boundingBox();
+  assert(Math.abs(changed.y-start.y)<1,'registration jumps '+(changed.y-start.y));
+  await account.locator('button').first().click();
+  await settle();
+  assert(await page.locator('#authLogin').isVisible());
+  await read(()=>_authGo('authRecover'));
+  await settle();
+  assert(!await account.isVisible(),'registration should not cover recovery');
+  await read(()=>_authGo('authLogin'));
+  await settle();
+  assert(await account.isVisible());
   await read(()=>{
     $('usernameOverlay').classList.remove('show');
     $('callScreen').classList.add('show');
@@ -128,7 +167,7 @@ module.exports=async function checkGlass(page,{shot,mobile}){
   }
   await read(()=>$('testTabs').remove());
   assert.deepEqual(await read(()=>{
-    const live=new Set(Array.from(document.querySelectorAll('[style*="--lens"]'),el=>el.style.getPropertyValue('--lens').match(/slonLens\d+/)?.[0]));
+    const live=new Set(Array.from(document.querySelectorAll('[style*="--lens"],[data-lens-src]'),el=>(el.style.getPropertyValue('--lens')||el.style.getPropertyValue('--proj-filter')).match(/slonLens\d+/)?.[0]));
     return [...document.querySelectorAll('filter[id^="slonLens"]')].filter(f=>!live.has(f.id)).map(f=>f.id);
   }),[],'orphaned filters');
 };

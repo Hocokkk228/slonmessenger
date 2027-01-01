@@ -30,3 +30,6 @@ desktop-app/node_modules/
 desktop-app/dist/
 desktop-app/build/
 desktop-app/offline/
+
+# Приложение macOS: Swift, значки и локальная подпись
+mac-app/.build/
