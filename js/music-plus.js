@@ -122,6 +122,7 @@ function _mqNext(id){
   const qi=q.indexOf(cur);q.splice(qi+1,0,id);_mm.queue=q;_mm.qi=qi;
   _mm.upNext=(_mm.upNext||[]).filter(x=>x!==id);_mm.upNext.push(id);
   if(_isNative()){_npa._ids=q.slice();_NPL().insertNext({item:_mqNat(it)}).catch(_mqRebuild);}
+  _fpWarmQueue(_islTr);
   toast('Сыграет следующим');
 }
 function _mqMove(from,to){
@@ -129,11 +130,13 @@ function _mqMove(from,to){
   const cur=_mm.queue[_mm.qi];
   const q=_mm.queue.slice();const [x]=q.splice(from,1);q.splice(to,0,x);
   _mm.queue=q;_mm.qi=q.indexOf(cur);
+  _fpWarmQueue(_islTr);
   if(_isNative()){_npa._ids=q.slice();_NPL().move({from,to}).catch(_mqRebuild);}
 }
 function _mqRemove(i){
   if(i===_mm.qi||i<0||i>=_mm.queue.length)return;
   const cur=_mm.queue[_mm.qi];_mm.queue.splice(i,1);_mm.qi=_mm.queue.indexOf(cur);
+  _fpWarmQueue(_islTr);
   if(_isNative()){_npa._ids=_mm.queue.slice();_NPL().remove({index:i}).catch(_mqRebuild);}
   _mxQueue();
 }

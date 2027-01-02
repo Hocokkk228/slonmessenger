@@ -312,7 +312,90 @@ function _mxHome(){
 }
 // ── поиск ──
 const _mxRq=()=>{try{return JSON.parse(localStorage.getItem('sl_mm_rq')||'[]');}catch(e){return [];}};
-function _mxSearchHtml(){return `<div class="mx-sbox">${_MX_ICO.search}<input id="mxQ" placeholder="Треки, исполнители, плейлисты" value="${esc(_mxS.q)}" oninput="_mxS.q=this.value;clearTimeout(_mxS.t);_mxS.t=setTimeout(_mxSearchRun,250)"></div><div id="mxRes"></div>`;}
+// Репертуар Deezer и явные переходы к поиску в других сервисах.
+// Запрос попадает в выбранный сторонний сервис только после нажатия на ссылку.
+const _mxCatalogCache=new Map(),_mxCatalogInFlight=new Map();
+// Пиктограммы Simple Icons (CC0), https://github.com/simple-icons/simple-icons
+const _mxProviderIcons={
+  deezer:'M.693 10.024c.381 0 .693-1.256.693-2.807 0-1.55-.312-2.807-.693-2.807C.312 4.41 0 5.666 0 7.217s.312 2.808.693 2.808ZM21.038 1.56c-.364 0-.684.805-.91 2.096C19.765 1.446 19.184 0 18.526 0c-.78 0-1.464 2.036-1.784 5-.312-2.158-.788-3.536-1.325-3.536-.745 0-1.386 2.704-1.62 6.472-.442-1.932-1.083-3.145-1.793-3.145s-1.35 1.213-1.793 3.145c-.242-3.76-.874-6.463-1.628-6.463-.537 0-1.013 1.378-1.325 3.535C6.938 2.036 6.262 0 5.474 0c-.658 0-1.247 1.447-1.602 3.665-.217-1.291-.546-2.105-.91-2.105-.675 0-1.221 2.807-1.221 6.272 0 3.466.546 6.273 1.221 6.273.277 0 .537-.476.736-1.273.32 2.928.996 4.938 1.776 4.938.606 0 1.143-1.204 1.507-3.11.251 3.622.875 6.195 1.602 6.195.46 0 .875-1.023 1.187-2.677C10.142 21.6 11 24 12.004 24c1.005 0 1.863-2.4 2.235-5.822.312 1.654.727 2.677 1.186 2.677.728 0 1.352-2.573 1.603-6.195.364 1.906.9 3.11 1.507 3.11.78 0 1.455-2.01 1.775-4.938.208.797.46 1.273.737 1.273.675 0 1.22-2.807 1.22-6.273-.008-3.457-.553-6.272-1.23-6.272ZM23.307 10.024c.381 0 .693-1.256.693-2.807 0-1.55-.312-2.807-.693-2.807-.381 0-.693 1.256-.693 2.807s.312 2.808.693 2.808Z',
+  spotify:'M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z',
+  soundcloud:'M23.999 14.165c-.052 1.796-1.612 3.169-3.4 3.169h-8.18a.68.68 0 0 1-.675-.683V7.862a.747.747 0 0 1 .452-.724s.75-.513 2.333-.513a5.364 5.364 0 0 1 2.763.755 5.433 5.433 0 0 1 2.57 3.54c.282-.08.574-.121.868-.12.884 0 1.73.358 2.347.992s.948 1.49.922 2.373ZM10.721 8.421c.247 2.98.427 5.697 0 8.672a.264.264 0 0 1-.53 0c-.395-2.946-.22-5.718 0-8.672a.264.264 0 0 1 .53 0ZM9.072 9.448c.285 2.659.37 4.986-.006 7.655a.277.277 0 0 1-.55 0c-.331-2.63-.256-5.02 0-7.655a.277.277 0 0 1 .556 0Zm-1.663-.257c.27 2.726.39 5.171 0 7.904a.266.266 0 0 1-.532 0c-.38-2.69-.257-5.21 0-7.904a.266.266 0 0 1 .532 0Zm-1.647.77a26.108 26.108 0 0 1-.008 7.147.272.272 0 0 1-.542 0 27.955 27.955 0 0 1 0-7.147.275.275 0 0 1 .55 0Zm-1.67 1.769c.421 1.865.228 3.5-.029 5.388a.257.257 0 0 1-.514 0c-.21-1.858-.398-3.549 0-5.389a.272.272 0 0 1 .543 0Zm-1.655-.273c.388 1.897.26 3.508-.01 5.412-.026.28-.514.283-.54 0-.244-1.878-.347-3.54-.01-5.412a.283.283 0 0 1 .56 0Zm-1.668.911c.4 1.268.257 2.292-.026 3.572a.257.257 0 0 1-.514 0c-.241-1.262-.354-2.312-.023-3.572a.283.283 0 0 1 .563 0Z',
+  youtube:'M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z'
+};
+function _mxSources(q,id){
+  const e=encodeURIComponent(q),sources=[
+    ['Deezer',id?'https://www.deezer.com/track/'+id:'https://www.deezer.com/search/'+e],
+    ['Spotify','https://open.spotify.com/search/'+e],
+    ['SoundCloud','https://soundcloud.com/search/sounds?q='+e],
+    ['YouTube','https://www.youtube.com/results?search_query='+e]
+  ];
+  return sources.map(([label,url])=>`<a class="mx-out" href="${url}" rel="noopener noreferrer" target="_blank" aria-label="${id&&label==='Deezer'?'Открыть в':'Искать в'} ${label}" onclick="_mxRqAdd()">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${_mxProviderIcons[label.toLowerCase()]}"/></svg></a>`).join('');
+}
+function _mxCatalogFetch(q){
+  const key=q.toLowerCase(),cached=_mxCatalogCache.get(key);
+  if(cached&&Date.now()-cached.at<90000)return Promise.resolve(cached.items);
+  if(_mxCatalogInFlight.has(key))return _mxCatalogInFlight.get(key);
+  const request=_dzJsonp('/search?limit=20&q='+encodeURIComponent(q)).then(data=>{
+    if(!Array.isArray(data?.data))throw Error('Каталог недоступен');
+    const seen=new Set(),items=[];
+    for(const x of data.data){
+      if(!x?.title||!/^\d+$/.test(x.id)||seen.has(x.id))continue;
+      seen.add(x.id);
+      const t=_trOf(x);
+      t.title=x.title;t.album=x.album?.title||'';
+      if(!/^https:\/\/[\w.-]+\.dzcdn\.net\/[^"'<>\s]*$/i.test(t.cover))t.cover='';
+      items.push(t);
+    }
+    _mxCatalogCache.set(key,{items,at:Date.now()});
+    if(_mxCatalogCache.size>16)_mxCatalogCache.delete(_mxCatalogCache.keys().next().value);
+    return items;
+  }).finally(()=>_mxCatalogInFlight.delete(key));
+  _mxCatalogInFlight.set(key,request);return request;
+}
+function _mxCatalogShow(track){
+  const q=track?[track.artist,track.title].filter(Boolean).join(' '):_mxS.q.trim();
+  if(!q){$('mxQ')?.focus();return;}
+  _mxRqAdd();
+  const head=track?`<div class="mx-source-song">${_mxCv(track.cover)}<div><b>${esc(track.title)}</b><span>${esc(track.artist)}</span>${track.album?'<span>'+esc(track.album)+'</span>':''}</div></div>`
+    :`<div class="mx-source-song"><b>${esc(q)}</b></div>`;
+  _pxSheet(`<div class="mx-source-sheet">${head}<div class="mx-sources">${_mxSources(q,track?.id)}</div></div>`);
+}
+// Повторный релиз без изменений не дублируем. Концертную/длинную версию оставляем.
+function _mxUniqueTracks(items,local){
+  const found=local.slice();
+  return items.filter(t=>{
+    const same=found.some(x=>_mxGKey(x.title)===_mxGKey(t.title)&&_mxGKey(x.artist)===_mxGKey(t.artist)&&
+      (!x.dur||!t.dur||Math.abs(x.dur-t.dur)<=3));
+    if(!same)found.push(t);
+    return !same;
+  });
+}
+async function _mxCatalogResults(d,q,local){
+  try{
+    const tracks=_mxUniqueTracks(await _mxCatalogFetch(q),local);
+    if(!d.isConnected||q!==_mxS.q.trim()||!tracks.length)return;
+    d.innerHTML=tracks.map(t=>{
+      const sec=Math.round(t.dur)||0;
+      const dur=sec>0?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):'';
+      return `<button type="button" class="mm-tr mx-dz-song">${_mxCv(t.cover)}
+        <span class="mm-tr-t"><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></span>
+        <span class="mx-dz-time">${dur}</span>${_mmLineIcon('m9 6 6 6-6 6')}</button>`;
+    }).join('');
+    [...d.children].forEach((el,i)=>el.onclick=()=>_mxCatalogShow(tracks[i]));
+    d.insertAdjacentHTML('afterbegin','<div class="mx-h2">Каталог</div>');
+    if(tracks.length>4){
+      d.classList.add('mx-dz-short');
+      const more=document.createElement('button');more.type='button';more.className='mx-retry';
+      more.textContent='Показать ещё '+(tracks.length-4);
+      more.onclick=()=>{d.classList.remove('mx-dz-short');more.remove();};
+      d.append(more);
+    }
+  }catch(e){
+    if(d.isConnected&&q===_mxS.q.trim())d.innerHTML='<div class="px-empty">Каталог не отвечает. <button class="mx-retry" type="button" onclick="_mxSearchRun()">Повторить</button></div>';
+  }
+}
+function _mxSearchHtml(){return `<div class="mx-sbox">${_MX_ICO.search}<input id="mxQ" placeholder="Треки, исполнители, плейлисты" value="${esc(_mxS.q).replace(/"/g,'&quot;')}" oninput="_mxS.q=this.value;clearTimeout(_mxS.t);_mxS.t=setTimeout(_mxSearchRun,250)"><button class="mx-source-more" type="button" aria-label="Ещё варианты поиска" onclick="_mxCatalogShow()">${_MM_ICO.more}</button></div><div id="mxRes"></div>`;}
 async function _mxSearchRun(){
   const box=$('mxRes');if(!box)return;const q=_mxS.q.trim().toLowerCase();
   if(!q){const r=_mxRq();box.innerHTML=r.length?`<div class="mx-h2">Недавно искали</div>`+r.map((x,i)=>`<div class="mm-tr" onclick="_mxS.q=${esc(JSON.stringify(x)).replace(/"/g,'&quot;')};$('mxQ').value=_mxS.q;_mxSearchRun()">${_mxCv('')}<div class="mm-tr-t"><b>${esc(x)}</b><span>Запрос</span></div><button class="px-mini" onclick="event.stopPropagation();_mxRqDel(${i})">${_MM_ICO.x}</button></div>`).join(''):'<div class="px-empty">Ищи по своей музыке и по каталогу</div>';return;}
@@ -342,10 +425,12 @@ async function _mxSearchRun(){
   }
   if(pl.length)h+=`<div class="mx-h2">Плейлисты</div>`+pl.map(p=>_mxCard(`_mxRqAdd();_spMusicPl('${esc(p.id)}')`,_mmPlCover(p),p.name,'Плейлист · '+_mxN(_mmPlItems(p).length))).join('');
   if(tr.length)h+=`<div class="mx-h2">Мои треки</div>`+tr.map(it=>_mxTrRow(it,`_mxRqAdd();_mm.src='lib';_mmPlay('${esc(it.id)}',${esc(JSON.stringify(tr.map(x=>x.id))).replace(/"/g,'&quot;')})`)).join('');
-  h+=`<div class="mx-h2">Треки</div><div id="mxHm"><div class="px-empty">Поиск треков…</div></div>`;
+  h+=`<div id="mxDz" aria-live="polite"></div>`;
+  h+=`<div class="mx-other-results"><div class="mx-h2">Треки</div><div id="mxHm"><div class="px-empty">Поиск треков…</div></div></div>`;
   box.innerHTML=h||'<div class="px-empty">Ничего не нашли</div>';
   _mmPaintPlay();
   const my=_mxS.q;
+  const catalog=_mxCatalogResults($('mxDz'),my.trim(),tr);
 
   // Поиск треков: полные треки без цензуры, прослушивание и добавление в медиатеку
   if(typeof _hmSearch==='function'){
@@ -373,6 +458,7 @@ async function _mxSearchRun(){
       const d=$('mxHm');if(d)d.innerHTML='<div class="px-empty">Каталог временно недоступен</div>';
     });
   }
+  return catalog;
 }
 function _mxRqAdd(){const q=_mxS.q.trim();if(!q)return;let r=_mxRq().filter(x=>x!==q);r.unshift(q);try{localStorage.setItem('sl_mm_rq',JSON.stringify(r.slice(0,15)));}catch(e){}}
 function _mxRqDel(i){const r=_mxRq();r.splice(i,1);try{localStorage.setItem('sl_mm_rq',JSON.stringify(r));}catch(e){}_mxSearchRun();}
@@ -835,7 +921,7 @@ async function _slonWaveStart(){
   let pool=_slonWavePoolGen(chosen);
 
   // 2. Подтягиваем треки из SoundCloud / Hitmo для официальных артистов
-  toast('🐘 Загружаю треки артистов из SoundCloud…');
+  toast('Загружаю треки артистов…');
   const scTracks=[];
   if(typeof _hmSearch==='function'){
     const fetches=chosen.slice(0, 10).map(async art=>{

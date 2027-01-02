@@ -136,9 +136,56 @@ let _kr=null;      // {tr, lines, synced, raf, idx}
 // ── поиск текста (LRCLIB) с кешем на устройстве: найденный текст больше не ищется ──
 let _lrcDbP=null;
 function _lrcDb(){return _lrcDbP||(_lrcDbP=new Promise((res,rej)=>{const r=indexedDB.open('slon_lrc',1);r.onupgradeneeded=()=>r.result.createObjectStore('l');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);}).catch(e=>{_lrcDbP=null;throw e;}));}
-async function _lrcGet(k){try{const db=await _lrcDb();return await new Promise(res=>{const q=db.transaction('l').objectStore('l').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null);});}catch(e){return null;}}
-async function _lrcPut(k,v){try{const db=await _lrcDb();await new Promise((res,rej)=>{const tx=db.transaction('l','readwrite');tx.objectStore('l').put(v,k);tx.oncomplete=res;tx.onerror=()=>rej(tx.error);});}catch(e){}}
+// Только недавно открытые тексты. Обход всей медиатеки для синхронизации
+// не вытесняет играющий трек и не создаёт вторую копию базы в памяти.
+const _lrcHot=new Map(),_lrcReads=new Map();
+function _lrcPeek(k){
+  const key=_lrcScope(k),v=_lrcHot.get(key);if(!v)return null;
+  _lrcHot.delete(key);_lrcHot.set(key,v);
+  return v;
+}
+function _lrcRemember(k,v){
+  if(!v||!(v.syncedLyrics||v.plainLyrics))return;
+  const key=_lrcScope(k);
+  _lrcHot.delete(key);_lrcHot.set(key,v);
+  if(_lrcHot.size>24)_lrcHot.delete(_lrcHot.keys().next().value);
+}
+async function _lrcGet(k,warm=false){
+  const cached=_lrcPeek(k);if(cached)return cached;
+  const key=_lrcScope(k);
+  let read=_lrcReads.get(key);
+  if(!read){
+    read=_lrcDb().then(db=>new Promise(res=>{
+      const tx=db.transaction('l'),store=tx.objectStore('l');
+      tx.onabort=()=>res(null);
+      const q=store.get(key);
+      q.onsuccess=()=>{
+        // Старые версии сохраняли публичный ответ LRCLIB по названию без имени аккаунта.
+        if(q.result||key===k){res(q.result||null);return;}
+        const old=store.get(k);old.onsuccess=()=>res(old.result||null);
+      };
+    })).catch(()=>null).finally(()=>_lrcReads.delete(key));
+    _lrcReads.set(key,read);
+  }
+  const value=await read;
+  if(_lrcScope(k)!==key)return null;
+  const newer=_lrcPeek(k);if(newer)return newer;
+  if(warm)_lrcRemember(k,value);
+  return value;
+}
+async function _lrcPut(k,v){
+  const key=_lrcScope(k);
+  _lrcRemember(k,v);
+  try{
+    const db=await _lrcDb();
+    await new Promise((res,rej)=>{
+      const tx=db.transaction('l','readwrite');tx.objectStore('l').put(v,key);
+      tx.oncomplete=res;tx.onerror=tx.onabort=()=>rej(tx.error);
+    });
+  }catch(e){}
+}
 const _lrcKey=tr=>(String(tr.artist||'')+'|'+String(tr.title||'')).toLowerCase();
+const _lrcScope=k=>typeof myUsername==='string'&&myUsername?myUsername+'\0'+k:k;
 // чистка названия от мусора (номер трека, «_», скобки, feat/prod, сайты, mp3)
 function _lrcClean(s){
   return String(s||'').toLowerCase().replace(/[_]+/g,' ').replace(/\.(mp3|m4a|flac|ogg|wav)$/,'')
@@ -153,47 +200,130 @@ function _lrcSim(a,b){
   const A=bg(a),B=bg(b);let n=0;for(const [k,v] of A)n+=Math.min(v,B.get(k)||0);
   return 2*n/Math.max(1,(a.length-1)+(b.length-1));
 }
-async function _lrcFind(tr){
-  const k=_lrcKey(tr),c=await _lrcGet(k);
-  if(c&&(c.syncedLyrics||c.plainLyrics))return c;
-  if(navigator.onLine===false)throw new Error('Нет сети для поиска текста');
-  let networkFailed=false;
-  const get=async(params)=>{const u='https://lrclib.net/api/search?'+params;
-    for(let a=0;a<2;a++){
-      const c=new AbortController(),t=setTimeout(()=>c.abort(),5000);
-      try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw new Error('HTTP '+r.status);const data=await r.json();if(!Array.isArray(data))throw new Error('Неверный ответ');return data;}
-      catch(e){if(a===1)networkFailed=true;}
-      finally{clearTimeout(t);}
-    }
-    return [];
-  };
-  const E=encodeURIComponent;
-  let ct=_lrcClean(tr.title);const ca=_lrcClean(String(tr.artist||'').split(/\s*(?:,|&|\/|\bfeat\.?|\bft\.?|\bx\b|(?<!\S)и(?!\S))\s*/i)[0]);
-  if(ca&&ct.startsWith(ca+' ')&&ct.length>ca.length+1)ct=ct.slice(ca.length+1).trim();   // «9mice 2017» из имени файла
-  const tries=[
-    'track_name='+E(tr.title)+(tr.artist?'&artist_name='+E(tr.artist):''),
-    ct&&('track_name='+E(ct)+(ca?'&artist_name='+E(ca):'')),
-    ct&&('q='+E((ca?ca+' ':'')+ct)),
-    ct&&('q='+E(ct)),
-    ct&&ct.split(' ').length>2&&('q='+E((ca?ca+' ':'')+ct.split(' ').slice(0,2).join(' ')))
-  ].filter(Boolean);
-  const seen=new Map();let good=null;
-  const score=x=>_lrcSim(_lrcClean(x.trackName||x.name),ct||_lrcClean(tr.title))*0.7+(ca?_lrcSim(_lrcClean(x.artistName),ca):0.5)*0.3;
-  const whole=x=>{if(!x.syncedLyrics)return false;const L=_lrcParse(x.syncedLyrics);const last=L.length?L[L.length-1].t:0;const d=x.duration||tr.dur||0;return L.length>=8&&(!d||last>=d*0.55);};
-  for(const t of tries){
-    for(const x of (await get(t))||[])if(!seen.has(x.id))seen.set(x.id,{...x,_s:score(x)});
-    if(networkFailed&&!seen.size)throw new Error('Не удалось подключиться к поиску текста');
-    const ok=[...seen.values()].filter(x=>x._s>=0.55&&(x.syncedLyrics||x.plainLyrics));
-    if(ok.some(x=>whole(x)&&x._s>=0.8)){good=ok;break;}   // уверенное совпадение — дальше не ищем
-    good=ok;
+// Импорт, караоке, обложка плеера и очередь могут одновременно ждать один текст.
+const _lrcPending=new Map(),_lrcParsed=new WeakMap();
+let _lrcCooldown=0;
+function _lrcParts(v){
+  let ready=_lrcParsed.get(v);if(ready)return ready;
+  let lines=_lrcParse(v.syncedLyrics),plain=String(v.plainLyrics||'').trim();
+  const sung=lines.filter(l=>l.text),end=sung[sung.length-1]?.t||0;
+  const full=sung.length>=4&&(!v.duration||end>=v.duration*.55);
+  // Случается короткий обрывок с метками времени и полный обычный текст.
+  if(!sung.length||(!full&&plain.split('\n').filter(l=>l.trim()).length>sung.length*1.35))lines=[];
+  ready={lines,plain,full};
+  _lrcParsed.set(v,ready);return ready;
+}
+function _lrcFind(tr,checked=false){
+  const k=_lrcKey(tr),key=_lrcScope(k);
+  let job=_lrcPending.get(key);
+  if(!job){
+    job=_lrcLookup(tr,k,key,checked).finally(()=>_lrcPending.delete(key));
+    _lrcPending.set(key,job);
   }
-  const dd=x=>tr.dur?Math.abs((x.duration||0)-tr.dur):0;
-  const rank=(l)=>l.slice().sort((x,y)=>(y._s-x._s)||(dd(x)-dd(y)));
-  const L=good||[];
-  const hit=rank(L.filter(whole))[0]||rank(L.filter(x=>x.syncedLyrics))[0]||rank(L.filter(x=>x.plainLyrics))[0]||null;
-  if(!hit&&networkFailed)throw new Error('Не удалось подключиться к поиску текста');
-  if(hit)await _lrcPut(k,{syncedLyrics:hit.syncedLyrics||'',plainLyrics:hit.plainLyrics||'',duration:hit.duration||0});
-  return hit;
+  return job;
+}
+// При массовом импорте одновременно ищем до трёх песен. Чтение с диска
+// не занимает сетевое место, а играющий трек проходит первым.
+const _lrcWaiting=new Map();
+let _lrcBusy=0;
+async function _lrcLookup(tr,k,key,checked){
+  const saved=checked?null:await _lrcGet(k,true);
+  if(_lrcScope(k)!==key)throw Error('Сменился аккаунт');
+  if(saved&&(saved.syncedLyrics||saved.plainLyrics))return saved;
+  if(_lrcBusy>=3)await new Promise(res=>_lrcWaiting.set(key,res));
+  else _lrcBusy++;
+  try{
+    if(_lrcScope(k)!==key)throw Error('Сменился аккаунт');
+    const incoming=typeof _lrcPeek==='function'&&_lrcPeek(k);
+    if(incoming)return incoming;
+    return await _lrcSearch(tr,k,key);
+  }finally{
+    const playing=typeof _islTr!=='undefined'&&_islTr&&_lrcScope(_lrcKey(_islTr));
+    const next=_lrcWaiting.has(playing)?playing:_lrcWaiting.keys().next().value;
+    if(next===undefined)_lrcBusy--;
+    else{const resume=_lrcWaiting.get(next);_lrcWaiting.delete(next);resume();}
+  }
+}
+const _lrcNorm=s=>_lrcClean(s).replace(/ё/g,'е')||String(s||'').normalize('NFKC').toLowerCase().trim();
+const _lrcArtists=s=>String(s||'').split(/\s*(?:[,;&/]|\bfeat\.?|\bft\.?|\bx\b|(?<!\S)и(?!\S))\s*/i).map(_lrcNorm).filter(Boolean);
+function _lrcMatch(x,tr,title,artists){
+  if(!x||!(x.syncedLyrics||x.plainLyrics))return null;
+  const name=_lrcSim(_lrcNorm(x.trackName||x.name),title);
+  if(name<.62)return null;
+  const by=_lrcArtists(x.artistName);
+  const artist=artists.length?Math.max(0,...artists.flatMap(a=>by.map(b=>_lrcSim(a,b)))):1;
+  if(artist<.55)return null;
+  const delta=tr.dur>35&&x.duration>0?Math.abs(tr.dur-x.duration):0;
+  const parts=_lrcParts(x);
+  if(!parts.lines.length&&!parts.plain)return null;
+  const version=s=>(String(s||'').toLowerCase().match(/\b(?:remix|sped[ -]?up|slowed|live|acoustic|instrumental)\b/)||[''])[0];
+  const different=version(tr.title)!==version(x.trackName||x.name);
+  const timed=parts.lines.length>0;
+  const score=.65*name+.35*artist-Math.min(.30,delta*.008)-(different ? .18 : 0)+(parts.full ? .12 : timed ? .02 : 0);
+  if(score<.72)return null;
+  return {x,score,confident:parts.full&&name>=.94&&artist>=.9&&delta<=5&&!different};
+}
+// Обычный точный ответ требует одного запроса. Для медленного ответа запускаем
+// запасной вариант с небольшой задержкой. Устаревший запрос отменяем.
+async function _lrcSearch(tr,k,key){
+  if(navigator.onLine===false)throw new Error('Нет сети для поиска текста');
+  if(_lrcCooldown>Date.now())throw new Error('Поиск текста временно занят');
+  const artists=_lrcArtists(tr.artist),artist=artists[0]||'',E=encodeURIComponent;
+  let title=_lrcNorm(tr.title);
+  if(artist&&title.startsWith(artist+' '))title=title.slice(artist.length+1).trim();
+  if(!title)return null;
+  const queries=['track_name='+E(title)+(artist?'&artist_name='+E(artist):''),
+    ...new Set([artist&&'q='+E(artist+' '+title),'q='+E(title)].filter(Boolean))];
+  const pending=new Map();
+  let best=null,failed=false,attempt=0;
+  function launch(q){
+    const c=new AbortController(),timer=setTimeout(()=>c.abort(),3500);
+    const task=(async()=>{
+      try{
+        const r=await fetch('https://lrclib.net/api/search?'+q,{signal:c.signal,referrerPolicy:'no-referrer'});
+        if(r.status===429){
+          const seconds=Number(r.headers?.get('Retry-After'))||60;
+          _lrcCooldown=Date.now()+1000*Math.max(1,Math.min(seconds,3600));
+        }
+        if(!r.ok)throw Error('HTTP '+r.status);
+        const data=await r.json();if(!Array.isArray(data))throw Error('Неверный ответ');
+        return {c,data};
+      }catch(e){return {c,error:true};}
+      finally{clearTimeout(timer);}
+    })();
+    pending.set(c,task);attempt++;
+  }
+  let timer;
+  try{
+    launch(queries.shift());
+    while(pending.size){
+      const tasks=[...pending.values()];
+      if(queries.length&&pending.size===1&&attempt===1){
+        tasks.push(new Promise(res=>{timer=setTimeout(()=>res(null),320);}));
+      }
+      const result=await Promise.race(tasks);clearTimeout(timer);
+      if(!result){launch(queries.shift());continue;}
+      pending.delete(result.c);
+      if(result.error)failed=true;
+      for(const row of result.data||[]){
+        const hit=_lrcMatch(row,tr,title,artists);
+        if(hit&&(!best||hit.score>best.score))best=hit;
+      }
+      if(best?.confident||_lrcCooldown>Date.now())break;
+      if(!pending.size&&queries.length&&(!failed||attempt<2))launch(queries.shift());
+    }
+  }finally{clearTimeout(timer);for(const c of pending.keys())c.abort();}
+  if(_lrcScope(k)!==key)throw Error('Сменился аккаунт');
+  const newer=typeof _lrcPeek==='function'&&_lrcPeek(k);
+  if(newer)return newer;
+  if(!best&&failed)throw new Error('Не удалось подключиться к поиску текста');
+  if(!best)return null;
+  const x=best.x,parts=_lrcParts(x);
+  const value={syncedLyrics:parts.lines.length?x.syncedLyrics:'',plainLyrics:parts.plain,duration:x.duration||0};
+  _lrcParsed.set(value,parts);
+  // Сразу доступен в памяти. Запись в IndexedDB и синхронизация идут отдельно.
+  _lrcPut(k,value).catch(()=>{});
+  return value;
 }
 async function _pxLyrics(tr){
   if(!tr)return;
@@ -221,13 +351,13 @@ async function _pxLyrics(tr){
   $('pxKaraNote').textContent=full?'':(_kr.off!=null?'Отрывок подстроен под текст · нажми строку, чтобы поправить':'Отрывок: нажми строку, которая сейчас звучит, — текст подстроится');
   try{
     // «Kai Angel, 9mice» в тегах → ищем и по первому исполнителю; из версий берём ближайшую по длине
-    const hit=await _lrcFind(tr);
-    if(!_kr||_kr.tr!==tr)return;
+    const hit=_lrcPeek(_lrcKey(tr))||await _lrcFind(tr);
+    if(!_kr||_kr.tr!==tr||w!==$('pxKara'))return;
     const body=$('pxKaraBody');if(!body)return;
     if(!hit){body.innerHTML='<div class="px-kara-msg">Текст не найден</div>';}
-    else if(hit.syncedLyrics){
-      _kr.lines=_lrcParse(hit.syncedLyrics);_kr.synced=full||_kr.off!=null;
-      body.innerHTML='<div class="px-kara-pad"></div>'+_kr.lines.map((l,i)=>`<div class="px-kl${l.text?'':' gap'}" data-i="${i}" onclick="_pxKaraLine(${i})">${l.text?(typeof _fpWords==='function'?_fpWords(l.text):esc(l.text)):'♪'}</div>`).join('')+'<div class="px-kara-pad"></div>';
+    else if(_lrcParts(hit).lines.length){
+      _kr.lines=_lrcParts(hit).lines;_kr.synced=full||_kr.off!=null;
+      body.innerHTML='<div class="px-kara-pad"></div>'+_kr.lines.map((l,i)=>`<div class="px-kl${l.text?'':' gap'}" data-i="${i}" onclick="_pxKaraLine(${i})">${l.text?esc(l.text):'♪'}</div>`).join('')+'<div class="px-kara-pad"></div>';
     }else{
       body.innerHTML='<div class="px-kara-pad s"></div>'+String(hit.plainLyrics).split('\n').map(l=>`<div class="px-kl plain">${esc(l)||'&nbsp;'}</div>`).join('')+'<div class="px-kara-pad s"></div>';
     }
@@ -302,7 +432,7 @@ function _pxTrackPill(tr,list,owner){
     <button class="px-play" data-trplay="${esc(String(tr.id))}" onclick="event.stopPropagation();_pxPlay(_pxTr('${owner}'),this)"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button></div>`;
 }
 const _PX_DL='<svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>';
-const _pxSrcTag=t=>t.src==='sc'?' · SoundCloud':t.src==='file'||t.src==='au'||t.lib||(t.src==='lib'&&typeof _plMine==='function'&&_plMine(t))?'':' · отрывок';
+const _pxSrcTag=t=>t.src==='sc'?'':t.src==='file'||t.src==='au'||t.lib||(t.src==='lib'&&typeof _plMine==='function'&&_plMine(t))?'':' · отрывок';
 const _pxCanDl=t=>t&&(t.src==='file'||(t.src==='au'&&t.dl));
 function _pxOf(owner){return owner===myUsername?_pxPublic():(peerPX[owner]||{});}
 function _pxTr(owner,i){const p=_pxOf(owner);return i==null?p.track:(p.playlist||[])[i];}
@@ -512,6 +642,47 @@ async function _pxAlDel(i){
 // ════════ Полные песни: свои файлы (mp3/m4a…) и SoundCloud ════════
 // Свой трек: название, исполнитель и обложка берутся из тегов файла (ID3), файл лежит на нашем сервере
 // постоянно (до 5 штук по 15 МБ), его можно скачать. SoundCloud — официальный встраиваемый плеер, трек целиком.
+// ID3v2 USLT (обычный текст или LRC) и SYLT с миллисекундными метками.
+// Повреждённый или обрезанный тег не должен ломать импорт самого файла.
+function _id3Lyrics(b,id,a,z,decode){
+  const enc=b[a],sync=id==='SYLT',step=enc===1||enc===2?2:1;
+  if(enc>3||z-a>160000||z-a<6)return '';
+  if(sync&&(b[a+4]!==2||b[a+5]>2))return '';
+  let p=a+(sync?6:4);
+  function terminated(){
+    const start=p;
+    while(p+step<=z){
+      const end=p;p+=step;
+      if(!b[end]&&(step===1||!b[end+1]))return decode(enc,start,end);
+    }
+    return null;
+  }
+  if(terminated()==null)return '';
+  if(!sync)return decode(enc,p,z).trim();
+  const lines=[];
+  while(p<z&&lines.length<4000){
+    const s=terminated();if(s===null||p+4>z)return '';
+    const ms=b[p]*16777216+b[p+1]*65536+b[p+2]*256+b[p+3];p+=4;
+    if(!s||ms>86400000)continue;
+    const prev=lines[lines.length-1];
+    if(prev&&ms>=prev.ms&&ms-prev.last<1400&&ms-prev.ms<6500&&!/[\r\n]/.test(s)&&!/\n$/.test(prev.s)){
+      prev.s+=s;prev.last=ms;
+    }else lines.push({ms,last:ms,s});
+  }
+  return lines.map(({ms,s})=>'['+Math.floor(ms/60000)+':'+((ms%60000)/1000).toFixed(3)+']'+s.trim()).join('\n');
+}
+async function _lrcImport(tr,tags={}){
+  const k=_lrcKey(tr),syncedLyrics=tags.syncedLyrics||'',plainLyrics=tags.plainLyrics||'';
+  if(syncedLyrics||plainLyrics){
+    const key=_lrcScope(k),cached=await _lrcGet(k,true);
+    if(key!==_lrcScope(k))return null;
+    if(cached?.syncedLyrics&&!syncedLyrics)return cached;
+    const value={syncedLyrics,plainLyrics,duration:tr.dur||0};
+    _lrcPut(k,value).catch(()=>{});
+    return value;
+  }
+  return _lrcFind(tr);
+}
 function _id3Read(buf){
   const b=new Uint8Array(buf),out={};
   if(b[0]!==0x49||b[1]!==0x44||b[2]!==0x33)return out;          // «ID3»
@@ -521,7 +692,7 @@ function _id3Read(buf){
   const txt=(enc,a,z)=>{const s=b.subarray(a,z);
     try{if(enc===0)return new TextDecoder('latin1').decode(s).replace(/\0+$/,'');
       if(enc===3)return new TextDecoder('utf-8').decode(s).replace(/\0+$/,'');
-      return new TextDecoder(enc===1?'utf-16':'utf-16be').decode(s).replace(/\0+$/,'');}catch(e){return '';}};
+      return new TextDecoder(enc===1&&!(s[0]===254&&s[1]===255)?'utf-16le':'utf-16be').decode(s).replace(/\0+$/,'');}catch(e){return '';}};
   while(p+10<=end&&p+10<=b.length){
     const id=String.fromCharCode(b[p],b[p+1],b[p+2],b[p+3]);
     const sz=ver===4?ss(p+4):((b[p+4]<<24)|(b[p+5]<<16)|(b[p+6]<<8)|b[p+7]);
@@ -529,6 +700,14 @@ function _id3Read(buf){
     const a=p+10,z=Math.min(a+sz,b.length);
     if(id==='TIT2')out.title=txt(b[a],a+1,z).trim();
     else if(id==='TPE1')out.artist=txt(b[a],a+1,z).trim();
+    else if(id==='TALB')out.album=txt(b[a],a+1,z).trim();
+    else if((id==='USLT'||id==='SYLT')&&a+sz<=b.length&&a+sz<=end){
+      const s=_id3Lyrics(b,id,a,z,txt);
+      if(s&&s.length<=40000){
+        const field=id==='SYLT'||/\[\d+:\d+(?:\.\d+)?\]/.test(s)?'syncedLyrics':'plainLyrics';
+        if(!out[field])out[field]=s;
+      }
+    }
     else if(id==='APIC'&&!out.cover){
       const enc=b[a];let i=a+1;while(i<z&&b[i])i++;const mime=new TextDecoder('latin1').decode(b.subarray(a+1,i))||'image/jpeg';
       i+=2;                                                        // 0 + тип картинки
@@ -573,6 +752,7 @@ async function _pxUploadFile(file){
     const mime=file.type||(/\.m4a$/i.test(file.name)?'audio/mp4':/\.ogg$/i.test(file.name)?'audio/ogg':'audio/mpeg');
     const d=await api('/pmusic/presign',{size:file.size,mime});
     const dur=await _pxDur(file);
+    _lrcImport({title,artist,dur,album:tags.album},tags).catch(()=>{});
     await _pxPut(d.put,file.type?file:new Blob([file],{type:mime}),p=>say('Загрузка '+p+'%'));
     let cover='';
     if(tags.cover){const c=await _pxCoverJpeg(tags.cover);if(c){try{await _pxPut(d.putCover,c);cover=d.cover;}catch(e){}}}
@@ -582,7 +762,7 @@ async function _pxUploadFile(file){
 }
 async function _pxScAdd(){
   const raw=String($('pxScIn')?.value||'').trim();
-  if(!/soundcloud\.com\//i.test(raw)){toast('Вставь ссылку на трек SoundCloud');return;}
+  if(!/soundcloud\.com\//i.test(raw)){toast('Вставь ссылку на трек');return;}
   const url=_socNorm(raw).split('?')[0];
   const pl=_pxDraft.playlist=_pxDraft.playlist||[];
   if(pl.length>=10){toast('В плейлисте до 10 песен');return;}
@@ -593,8 +773,8 @@ async function _pxScAdd(){
     const artist=j.author_name||'',title=String(j.title||'').replace(new RegExp('\\s+by\\s+'+artist.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$','i'),'');
     if(pl.some(x=>x.url===url))return;
     pl.push({src:'sc',id:'sc:'+url,url,title:title.slice(0,120),artist:artist.slice(0,80),cover:j.thumbnail_url||''});_pxDraft.track=pl[0];
-    $('pxScIn').value='';_pxEditPaint();_pxDirty();toast('Трек SoundCloud добавлен');
-  }catch(e){toast(e.message||'SoundCloud не отвечает');}
+    $('pxScIn').value='';_pxEditPaint();_pxDirty();toast('Трек добавлен');
+  }catch(e){toast(e.message||'Сервис не отвечает');}
 }
 // SoundCloud играет в своём официальном плеере (целиком)
 let _pxSheetTr=null;

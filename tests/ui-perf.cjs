@@ -444,6 +444,7 @@ async function profile(page){
     else if(process.env.TYPING)await require('./ui-typing.cjs')(page,{shot,mobile});
     else if(process.env.ISLAND_MOTION)await require('./ui-island-motion.cjs')(page,{shot,mobile});
     else if(process.env.WINTER_GIFT)await require('./ui-winter-gift.cjs')(page,{shot,mobile});
+    else if(process.env.MUSIC_SEARCH)await require('./ui-music-search.cjs')(page,{shot,mobile});
     else if(process.env.MUSIC_GLASS)await require('./ui-music-glass.cjs')(page,{shot,mobile});
     else if(process.env.GLASS_CHECK)await require('./ui-glass.cjs')(page,{shot,mobile});
     else if(process.env.LOOKS)await require('./ui-looks.cjs')(page,{shot,width});
