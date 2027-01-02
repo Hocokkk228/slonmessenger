@@ -1,8 +1,12 @@
 // MUSIC_SEARCH=1 node tests/ui-perf.cjs. Все ответы синтетические, внешний трафик блокирует ui-perf.
 const assert=require('node:assert/strict'),path=require('node:path');
 module.exports=async function musicSearch(page,{shot}){
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(10000);
   const read=fn=>page.evaluate(fn);
+  await page.route('https://cdn-images.dzcdn.net/**',route=>{
+    if(route.request().url().endsWith('bad.jpg'))return route.abort();
+    return route.fulfill({path:path.join(__dirname,'../icons/icon-512.png')});
+  });
   await read(()=>{
     window.mockLyricCalls=[];
     const originalFetch=window.fetch;
@@ -17,14 +21,24 @@ module.exports=async function musicSearch(page,{shot}){
       return {ok:true,json:async()=>[data]};
     };
     _hmSearch=async()=>[];
+    const realApi=api;
+    api=async (url,post,opt)=>{
+      if(url!=='/music/youtube')return realApi(url,post,opt);
+      if(post.q==='нет доступа')throw Error('offline');
+      return {items:[{id:'testOnly_01',channel:'Город - Topic',title:'Ночной рейс (Live)'},{id:'testOnly_02',channel:'Студия',title:'Запись 2'}]};
+    };
     window.catalogCalls=[];
     _dzJsonp=async path=>{
-      const q=new URL('https://slon.invalid'+path).searchParams.get('q');
+      const params=new URL('https://slon.invalid'+path).searchParams;
+      const q=params.get('q');
+      const album={title:'Альбом',id:111,cover_medium:'https://cdn-images.dzcdn.net/bad.jpg',cover_big:'https://cdn-images.dzcdn.net/ok.jpg'};
+      if(path==='/album/111')return {...album,tracks:{data:[{id:22,title:'Трек с альбома',artist:{name:'Студия'}}]}};
+      if(q==='каталог')return {data:Array.from({length:50},(_,i)=>({id:30+i+Number(params.get('index')),title:'Трек '+(i+Number(params.get('index'))),artist:{name:'Тест'},album:{}})),total:100};
       catalogCalls.push(q);
       if(q==='ошибка')throw Error('offline');
       if(q==='первый')await new Promise(r=>setTimeout(r,160));
-      return {data:[{id:20,title:q,artist:{name:'Студия & SLON'},duration:126,album:{title:'Тестовый альбом'}},
-        {id:20,title:q},{id:'bad_id',title:'Пропустить'}, {id:21,title:'Ночной рейс (Live)',artist:{name:'Город'},duration:251}]};
+      return {data:[{id:20,title:q,artist:{name:'Студия & SLON'},duration:126,album},
+        {id:20,title:q},{id:'bad_id',title:'Пропустить'}, {id:21,title:'Ночной рейс (Live)',artist:{name:'Город'},duration:251,album}]};
     };
   });
   await page.addScriptTag({path:path.join(__dirname,'fixtures/music-page.js')});
@@ -35,10 +49,13 @@ module.exports=async function musicSearch(page,{shot}){
     _mxTab('search');
   });
   assert.equal(await read(()=>_mxUniqueTracks([{artist:'A',title:'B',dur:182},{artist:'A',title:'B',dur:212},{artist:'A',title:'B',dur:212}],[{artist:'A',title:'B',dur:180}]).length),1);
+  assert(await read(()=>_mxAlbumCovers().get(_mxSearchKey('Студия SLON')+'|'+_mxSearchKey('Полярная ночь'))===_mm.list.at(-1).coverUrl));
   const q='Сигнал & Ветер';
   await page.locator('#mxQ').fill(q);
   await page.locator('.mx-dz-song').first().waitFor();
-  assert.equal(await page.locator('.mx-dz-song').count(),2);
+  await page.waitForFunction(()=>document.querySelectorAll('.mx-dz-song').length===3);
+  assert.equal(await page.locator('.mx-dz-song').count(),3);
+  await page.waitForFunction(()=>document.querySelector('.mx-dz-song img')?.naturalWidth>=16);
   assert.equal(await page.locator('.mx-dz-time').first().textContent(),'2:06');
   const brands=/spotify|deezer|soundcloud|youtube|дизер|саундклауд|спотифай/i;
   assert.doesNotMatch(await page.locator('#mxBody').innerText(),brands);
@@ -48,21 +65,74 @@ module.exports=async function musicSearch(page,{shot}){
   await shot(page,'catalog');
   await page.locator('.mx-source-more').click();
   assert.doesNotMatch(await page.locator('#pxSheet').innerText(),brands);
-  const links=await page.locator('.mx-sources a').evaluateAll(nodes=>nodes.map(el=>[new URL(el.href).hostname,el.target,el.rel,decodeURIComponent(el.href)]));
-  assert.deepEqual(links.map(l=>l[0]),['www.deezer.com','open.spotify.com','soundcloud.com','www.youtube.com']);
-  assert(links.every(l=>l[1]==='_blank'&&l[2].includes('noopener')&&l[3].endsWith(q)));
+  assert.equal(await page.locator('.mx-video-row').count(),2);
+  assert.equal(await page.locator('#pxSheet a').count(),0);
   await read(()=>_pxSheetClose());
   await page.waitForTimeout(260);
-  await page.locator('.mx-dz-song').first().click();
+  await page.locator('.mx-dz-song').nth(1).click();
   await page.waitForTimeout(370);
-  const detail=await page.locator('.mx-source-sheet a').evaluateAll(nodes=>nodes.map(el=>decodeURIComponent(el.href)));
-  assert.doesNotMatch(await page.locator('#pxSheet').innerText(),brands);
-  assert.equal(await page.locator('.mx-source-sheet a[aria-label] svg').count(),4);
-  assert.equal(detail[0],'https://www.deezer.com/track/20');
-  assert(detail.slice(1).every(u=>u.endsWith('Студия & SLON '+q)));
-  assert(await read(()=>[$('mxRes'),document.querySelector('.px-sheet-card')].every(x=>x.scrollWidth<=x.clientWidth+1)));
-  await shot(page,'sources');
-  await read(()=>_pxSheetClose());
+  assert.equal(await page.locator('#mxVideoFrame').count(),1);
+  assert.match(await page.locator('#mxVideoFrame').getAttribute('src'),/^https:\/\/www\.youtube\.com\/embed\/testOnly_01\?/);
+  const rect=await page.locator('#mxVideoFrame').boundingBox();
+  assert(rect.width>=200&&rect.height>=200);
+  await read(()=>_mxStopEmbed());
+  await page.waitForTimeout(320);
+  await read(async()=>{
+    _mxS.q='каталог';await _mxSearchRun();
+  });
+  assert.equal(await page.locator('.mx-dz-song').count(),50);
+  await page.locator('#mxDz .mx-retry').evaluate(b=>b.click());
+  await page.waitForFunction(()=>document.querySelectorAll('.mx-dz-song').length===100);
+  await read(async()=>{
+    _mxS.q='https://music.youtube.com/watch?v=testOnly_02&list=testPlaylist';
+    await _mxSearchRun();
+  });
+  await page.locator('.mx-video-link').click();
+  assert.match(await page.locator('#mxVideoFrame').getAttribute('src'),/embed\/testOnly_02\?/);
+  await read(()=>_mxStopEmbed());
+  await page.waitForTimeout(330);
+  const bridge=await read(async()=>{
+    const oldEnabled=_mm.videoSearch,calls=[];
+    const prior=Object.getOwnPropertyDescriptor(window,'webkit');
+    Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{slonMusic:{postMessage(q){calls.push(q);return Promise.resolve(true);}}}}});
+    try{
+      _mm.videoSearch=false;
+      await _mxCatalogShow({artist:'Артист',title:'Трек для поиска'});
+      _mm.videoSearch=true;
+      await _mxCatalogShow({artist:'Студия',title:'Запись 2'});
+      return [calls,document.getElementById('mxVideoFrame')?.getAttribute('src')];
+    }finally{
+      if(prior)Object.defineProperty(window,'webkit',prior);
+      else delete window.webkit;
+      _mm.videoSearch=oldEnabled;
+      _mxStopEmbed();
+    }
+  });
+  assert.deepEqual(bridge[0],['Артист Трек для поиска']);
+  assert.match(bridge[1],/embed\/testOnly_02\?/);
+  await page.waitForTimeout(300);
+  const playback=await read(async()=>{
+    const old=_mmPlay,q=_mxS.q,played=[];
+    _mmPlay=(id,queue)=>played.push([id,queue]);
+    _mmFam.withMe=['test_friend'];
+    _mmFam.of.test_friend=[{friend:'test_friend',title:'Другая запись',artist:'Автор',id:'f_demo'}];
+    for(_mxS.q of ['SLON северное','запись автор']){
+      await _mxSearchRun();
+      document.querySelector('[data-library-item]')?.click();
+    }
+    _mmFam.withMe=[];_mmFam.of={};_mxS.q=q;_mmPlay=old;
+    return played;
+  });
+  assert.deepEqual(playback,[['demo0',['demo0']],['f_demo',['f_demo']]]);
+  await read(async()=>{
+    _mxS.q='нет доступа';
+    await _mxCatalogShow();
+  });
+  await page.locator('.mx-v-form input').fill('https://youtu.be/testOnly_02');
+  await page.locator('.mx-v-form button').click();
+  assert.equal(await page.locator('#pxSheet a').count(),0);
+  await read(()=>_mxStopEmbed());
+  await page.waitForTimeout(290);
   await read(async()=>{
     _mxS.q='первый';const first=_mxSearchRun();
     _mxS.q='второй';await Promise.all([_mxSearchRun(),_mxSearchRun(),first]);

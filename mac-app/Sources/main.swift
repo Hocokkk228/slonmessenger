@@ -20,6 +20,7 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
     let overlay = GlassOverlay()
     private var errorPanel: NSView?
     private var latest: GlassScene?
+    private var musicPanel: MusicPanel?
     private var showingError = false
 
     func applicationDidFinishLaunching(_ notification:Notification) {
@@ -41,6 +42,7 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
             let bridge = try read("bridge","js").replacingOccurrences(of:"__MAC_CSS__",with:css)
             ctl.addUserScript(WKUserScript(source:bridge,injectionTime:.atDocumentEnd,forMainFrameOnly:true))
             ctl.addScriptMessageHandler(self,contentWorld:.page,name:"slonGlass")
+            ctl.addScriptMessageHandler(self,contentWorld:.page,name:"slonMusic")
         } catch {
             NSLog("SLON: не удалось загрузить ресурсы системного интерфейса")
         }
@@ -88,8 +90,17 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
     }
 
     func userContentController(_ userContentController:WKUserContentController, didReceive message:WKScriptMessage) async -> (Any?, String?) {
-        guard message.webView === web, message.name == "slonGlass", message.frameInfo.isMainFrame,
-              isSLON(message.frameInfo.request.url), isSLON(web.url), !showingError,
+        guard message.webView === web, message.frameInfo.isMainFrame,
+              isSLON(message.frameInfo.request.url), isSLON(web.url), !showingError else { return (false,nil) }
+        if message.name == "slonMusic" {
+            guard musicPanel == nil, window.attachedSheet == nil, let q = message.body as? String,
+                  let url = MusicPanel.searchURL(q) else { return (false,nil) }
+            let panel = MusicPanel(parent:window,url:url)
+            musicPanel = panel
+            panel.present(in:window) { [weak self] in self?.musicPanel = nil }
+            return (true,nil)
+        }
+        guard message.name == "slonGlass",
               let data = try? JSONSerialization.data(withJSONObject:message.body,options:.fragmentsAllowed),
               data.count < 8192, let scene = try? JSONDecoder().decode(GlassScene.self,from:data) else { return (false,nil) }
         latest = scene
@@ -122,6 +133,8 @@ final class SLONApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScript
     }
     func applicationWillTerminate(_ notification:Notification) {
         overlay.clear()
+        musicPanel?.dismiss()
+        web.configuration.userContentController.removeScriptMessageHandler(forName:"slonMusic")
         web.configuration.userContentController.removeScriptMessageHandler(forName:"slonGlass")
     }
     @objc func loadSite() {

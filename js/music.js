@@ -70,6 +70,7 @@ function _mmCloudRefresh(u){
       if(myUsername!==u||_mmUserLoaded!==u||revision!==_mmCloudRevision)return;
       if(!Array.isArray(d.tracks))return;
       const rows=d.tracks;
+      _mm.videoSearch=d.videoSearch===true;
       _mmCloudAt=Date.now();
       const available=new Set(rows.map(t=>t&&t.id));
       _mm.list=_mm.list.filter(it=>it.local||!it.cid||available.has(it.cid));
@@ -89,7 +90,7 @@ function _mmCloudRefresh(u){
   return request;
 }
 async function _mmLoad(force){
-  if(_mmUserLoaded!==myUsername){_mmDbP=null;_mm.list=[];_mm.loaded=false;_mmUserLoaded=myUsername;_mm.base='';_mmCloudAt=0;}
+  if(_mmUserLoaded!==myUsername){_mmDbP=null;_mm.list=[];_mm.loaded=false;_mmUserLoaded=myUsername;_mm.videoSearch=false;_mm.base='';_mmCloudAt=0;}
   if(_mm.loaded&&!force)return _mm.list;
   const user=myUsername,local=await _mmGetAll().catch(()=>[]);
   if(user!==myUsername||_mmUserLoaded!==user)return _mm.list;

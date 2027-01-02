@@ -38,6 +38,8 @@ async function setup(ctx) {
   page.on('pageerror', e => errors.push(e.stack));
   page.on('console', m => { if (m.type()==='error' && m.text().includes('[openChat]')) errors.push(m.text()); });
   await page.addInitScript(({count, glass}) => {
+    // Только окно SLON. Запрещённые CSP внешние плееры не получают тестовую сессию.
+    if(window.top!==window)return;
     const names = {}, chats = {ai:[]};
     const words = ['Встретимся после семи?', 'Скинь потом фотографии с прогулки', 'Сейчас дослушаю альбом и приду', 'На связи', 'Уже здесь!', 'Где собираемся сегодня?'];
     const nick = ['Маша','Алексей','Даша','Стас','Катя','Андрей','Настя','Полина','Даня','Дима','Аня','Артём','Миша','Олег','Саша','Игорь','Тимур'];

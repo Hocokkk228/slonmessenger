@@ -36,6 +36,13 @@ if ($su) { $cfg['SMTP_USER'] = $su; $cfg['SMTP_FROM'] = 'SLON <' + $su + '>' }
 $sp = Read-Host '   Пароль приложения для этой почты'
 if ($sp) { $cfg['SMTP_PASS'] = $sp }
 
+Write-Host '4) Поиск музыки через YouTube Data API v3. Enter оставит текущую настройку.'
+$videoKey = Read-Host '   Ключ API' -AsSecureString
+if ($videoKey.Length -gt 0) {
+  $cfg['YOUTUBE_API_KEY'] = [System.Net.NetworkCredential]::new('', $videoKey).Password.Trim()
+}
+$videoKey.Dispose()
+
 $cfg | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 $f
 Write-Host ''
 Write-Host 'Выкладываю функцию с новыми секретами…'

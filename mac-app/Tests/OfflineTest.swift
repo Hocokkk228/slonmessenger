@@ -639,6 +639,17 @@ final class OfflineTest: NSObject, WKURLSchemeHandler {
             let webChat=await js("!document.body.hasAttribute('data-mac-chat') && !document.querySelector('#chatPane [data-mac-slot]')")
             let webSide=await js("!document.body.hasAttribute('data-mac-side') && !document.querySelector('[data-mac-slot=search],[data-mac-slot=sidebar]')")
             check(background.isHidden && webChat=="1" && webSide=="1","при отключении стекла поле и шапка вернулись в WebKit")
+            let musicURL=MusicPanel.searchURL("Тест + 2 & 3")
+            check(musicURL?.host=="music.youtube.com" && musicURL?.path=="/search"
+                && musicURL?.absoluteString.contains("%2B") == true && musicURL?.absoluteString.contains("%26") == true
+                && MusicPanel.searchURL("") == nil, "адрес поиска музыки и кодирование")
+            await js("window.musicSuccess=false;_mxNativeOpen('Тест').then(r=>window.musicSuccess=r);void 0")
+            await wait(600)
+            let accepted=await js("window.musicSuccess")
+            check(accepted=="1" && app.window.attachedSheet != nil, "плеер открывается внутри SLON")
+            if let panel=app.window.attachedSheet { app.window.endSheet(panel) }
+            await wait(360)
+            check(app.window.attachedSheet == nil, "закрытие музыкальной панели")
             let errors=await js("window.fixtureErrors.join('|')")
             if !errors.isEmpty {print("ошибки",errors.prefix(400))}
             check(errors=="","нет ошибок страницы")

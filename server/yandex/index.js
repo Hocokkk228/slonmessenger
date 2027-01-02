@@ -28,6 +28,43 @@ const GIFTS = {
   hw_slon_devil: { price: 250, title: 'Слоник-чертёнок' },
   hw_slon_space: { price: 300, title: 'Звёздный слоник' }
 };
+// Только публичные данные из YouTube Data API. Для звука клиент открывает
+// штатный видеоплеер сервиса. Ключ остаётся в окружении функции.
+const videoSearches = new Map(), videoLast = new Map();
+async function findVideos(user, request) {
+  if (!user) return E('unauthorized', 'Войди заново', 401);
+  const apiKey = process.env.YOUTUBE_API_KEY;
+  if (!apiKey) return E('not_configured', 'Поиск видео пока не настроен', 503);
+  const q = String(request?.q || '').trim().replace(/\s+/g, ' ');
+  if (!q || q.length > 200) return E('bad_query', 'Уточни запрос');
+  const key = q.toLowerCase(), ts = Date.now(), prior = videoSearches.get(key);
+  if (prior && ts - prior.ts < 300000) return prior.task;
+  if (ts - (videoLast.get(user) || 0) < 1500) return E('busy', 'Попробуй через секунду', 429);
+  videoLast.set(user, ts);
+  if (videoLast.size > 1000) videoLast.delete(videoLast.keys().next().value);
+  const task = (async () => {
+    const params = new URLSearchParams({
+      q, part:'snippet', type:'video', videoCategoryId:'10', videoEmbeddable:'true', videoSyndicated:'true',
+      maxResults:'15', fields:'items(id/videoId,snippet(title,channelTitle,thumbnails/medium/url))'
+    });
+    try {
+      const r = await fetch('https://www.googleapis.com/youtube/v3/search?' + params, {
+        headers:{'X-Goog-Api-Key':apiKey}, signal:AbortSignal.timeout(6000)
+      });
+      if (!r.ok) throw Error();
+      const {items} = await r.json();
+      return J({ok:true, items:items.filter(v => /^[\w-]{11}$/.test(v.id?.videoId || '') && v.snippet?.title)
+        .map(v => ({id:v.id.videoId, title:v.snippet.title, channel:v.snippet.channelTitle, cover:v.snippet.thumbnails?.medium?.url}))});
+    } catch {
+      return E('video_service', 'Сервис поиска временно недоступен', 502);
+    }
+  })();
+  if (videoSearches.size >= 128) videoSearches.delete(videoSearches.keys().next().value);
+  videoSearches.set(key, {task,ts});
+  const result = await task;
+  if (result.statusCode !== 200) videoSearches.delete(key);
+  return result;
+}
 const PM_MAX = 5, PM_SIZE = 15 * 1024 * 1024;
 const QUEUE_TTL = 7 * 24 * 3600e3, CONN_TTL = 61 * 60 * 1000;           // соединение шлюза живёт не дольше 60 минут
 const MEDIA_MAX = 100 * 1024 * 1024, WS_BUDGET = 90 * 1024;              // сообщение в сокет — до ~96 КБ
@@ -737,7 +774,7 @@ const routes = {
     let used = 0;
     const tracks = rows.map(x => { used += x.size || 0; return { ...x, cover: !!x.cover, url: base + x.id, coverUrl: x.cover ? base + x.id + '.jpg' : '' }; });
     tracks.sort((a, b) => (b.ts || 0) - (a.ts || 0));
-    return J({ ok: true, tracks, used, quota: MM_QUOTA });
+    return J({ ok: true, tracks, used, quota: MM_QUOTA, videoSearch: !!process.env.YOUTUBE_API_KEY });
   },
   async 'POST /mm/presign'(r, d) {
     const u = r.user; if (!u) return E('unauthorized', 'Войди заново', 401);
@@ -1001,6 +1038,7 @@ const routes = {
   },
 
   // ════════ Музыка: поиск и треки (Hitmo + SoundCloud v2) ════════
+  async 'POST /music/youtube'(r, d) { return findVideos(r.user, d); },
   async 'GET /music/search'(r) {
     const q = String(r.qs.get('q') || '').trim();
     if (!q) return J({ ok: true, tracks: [] });
