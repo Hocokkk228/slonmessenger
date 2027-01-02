@@ -171,7 +171,7 @@ function _srvDownload(mid){
 
 // ── 2. Журнал сообщений ──
 let _mlUser=null,_mlOffs=[];
-const _mlPending=new Set();
+const _mlPending=new Map();
 const _mlSessionStart=Date.now();
 function _mlKey(ts,id){return String(ts||0).padStart(13,'0')+'_'+String(id).replace(/[^A-Za-z0-9_-]/g,'_');}
 function _mlRef(owner,key){return window._fbRef(window._fbDb,'ml/'+owner+(key?'/'+key:''));}
@@ -218,6 +218,7 @@ function _mlDelete(chat,msg,forAll){
   if(!msg)return;
   const key=msg._mk||_mlKey(msg.ts,msg.id);
   if(typeof _hubForget==='function')_hubForget(key);
+  if(typeof _e2eDropWait==='function')_e2eDropWait(key,true);
   _e2eUpdateQueued(key,null);
   if(!_mlOn()&&!_mlHubReady())return;
   if(typeof _hubSend==='function'&&_hubSend({t:'ml_patch',chat,key,patch:forAll&&chat!=='saved'?{del:true}:{gone:true}}))return;
@@ -238,7 +239,7 @@ async function _mlSendMedia(chat,id,kind,dataUrl,meta,onProg){
     const mk=enc.mk,m=await _srvUploadBlob(enc.blob,'application/octet-stream','',onProg);
     if(owner!==myUsername)return false;
     return !!(await _mlPost(chat,{id,k:kind,m,mk,ts:meta.ts||Date.now(),name:meta.name,mime:meta.mime,size:meta.size,
-      dur:meta.dur,wave:meta.wave?meta.wave.join(','):undefined,caption:meta.caption||undefined}));
+      dur:meta.dur,slonShape:kind==='slon'?meta.slonShape:undefined,wave:meta.wave?meta.wave.join(','):undefined,caption:meta.caption||undefined}));
   }catch(e){console.warn('ml media:',e);toast('Не удалось отправить медиа: '+e.message);return false;}
 }
 
@@ -274,8 +275,8 @@ async function _mlMaterialize(key,r0){
     return m;
   }
   if(k==='slon'){
-    await _saveMediaToIdb(r.id,'slon',data);
-    return {...base,slonData:'idb:'+r.id+':slon',slonDur:r.dur||0};
+    const stored=await _saveMediaToIdb(r.id,'slon',data);
+    return {...base,slonData:stored?'idb:'+r.id+':slon':data,slonDur:r.dur||0,slonShape:_scShape(r.slonShape)};
   }
   // файл
   const fdid='fd_'+r.id;
@@ -311,6 +312,25 @@ function _mlCancelMediaRetry(key){
 
 async function _mlOnAdd(key,r){
   if(!r||!r.id||!r.chat||r.del||r.gone)return;
+  // Переоткрытый сокет и получение ключа из сейфа могут одновременно
+  // принести ту же запись. Ждём сохранения, прежде чем подтверждать страницу.
+  const owner=myUsername,token=owner+':'+key;
+  const previous=_mlPending.get(token);
+  if(previous){
+    await previous.task;
+    if(previous.cancelled||owner!==myUsername)return;
+    const existing=(chatHist[r.chat]||[]).find(m=>m.id===r.id);
+    if(!existing?._e2eWait)return;
+    return _mlOnAdd(key,r);
+  }
+  const op={cancelled:false};
+  _mlPending.set(token,op);
+  try{
+    op.task=_mlApplyRecord(key,r,op);
+    return await op.task;
+  }finally{if(_mlPending.get(token)===op)_mlPending.delete(token);}
+}
+async function _mlApplyRecord(key,r,op){
   const chat=r.chat,out=!!r.out,owner=myUsername;
   if(!out&&blockedUsers[chat])return;
   if(!out&&chat!=='saved'&&typeof _privacyGate==='function'&&!_privacyGate(chat,{type:r.k==='text'||!r.k?'msg':'file_start'}))return;
@@ -321,59 +341,65 @@ async function _mlOnAdd(key,r){
     const isStub=have._e2eWait||(typeof have.text==='string'&&/^(🔒 )?Зашифрованное сообщение/u.test(have.text));
     if(!isStub||!r.e){_mlCancelMediaRetry(key);return;}
   }
-  if(_mlPending.has(r.id))return;
-  _mlPending.add(r.id);
-  try{
-    // Новый собеседник (написал впервые или чат открыт на другом устройстве)
-    if(chat!=='saved'&&!peerNames[chat]){
-      if(!out&&myPrivacy.archiveUnknown){archivedChats[chat]=true;mutedChats[chat]=true;}
-      peerNames[chat]=r.nick||('@'+chat);
-      if(!$('si-'+chat))addSbItem(chat);
-      try{_watchPresence(chat);_fetchProfile(chat);}catch(e){}
-    }
-    let msg;
-    try{msg=await _mlMaterialize(key,r);}
-    catch(e){console.warn('ml materialize:',r.id,e);_mlRetryMedia(key,r);return;}
-    if(owner!==myUsername||chatHist[chat]!==hist)return;
-    _mlCancelMediaRetry(key);
-    if(have){const i=hist.indexOf(have);if(i>=0)hist.splice(i,1);document.querySelector('[data-msg-id="'+r.id+'"]')?.remove();}
-    if(hist.some(m=>m.id===r.id))return;   // успело прийти другим путём
-    hist.push(msg);
-    const isLast=!hist.some(m=>m!==msg&&(m.ts||0)>(msg.ts||0));
-    if(!isLast)hist.sort((a,b)=>(a.ts||0)-(b.ts||0));
-    if(activeChat===chat){
-      if(isLast){appendMsg(msg);scrollDown();}else _rcRefresh(chat);
-      if(!out)setTimeout(()=>_sendRead(chat),50);
-    }
-    const k=msg.gift?'gift':msg.photoId?'photo':msg.text!=null?'text':msg.voiceData?'voice':msg.slonData?'slon':msg.fileInfo?'file':'text';
-    r={...r,text:msg.text};
-    const pv=ML_PREVIEW[k]||(msg.text||'').slice(0,28);
-    if(isLast)updatePreview(chat,(out?'Вы: ':'')+(k==='text'?(msg.text||'').slice(0,28):pv));
-    // Новое входящее: непрочитанное и уведомление (старое из истории — молча)
-    const seen=+(localStorage.getItem(_mlSeenKey())||0);
-    if(!out&&chat!=='saved'&&(r.ts||0)>seen){
-      if(activeChat!==chat||document.visibilityState!=='visible'){
-        if(activeChat!==chat)addUnread(chat);
-        if((r.ts||0)>_mlSessionStart-120000&&!mutedChats[chat]&&_notifOn('private')){
-          playNotifSound();
-          showDesktopNotif(peerNames[chat]||('@'+chat),_notifText('private',k==='text'?r.text:pv).slice(0,60),peerAvatars[chat]||null,'msg:'+chat,{kind:'msg',chat});
-        }
+  // Новый собеседник (написал впервые или чат открыт на другом устройстве)
+  if(chat!=='saved'&&!peerNames[chat]){
+    if(!out&&myPrivacy.archiveUnknown){archivedChats[chat]=true;mutedChats[chat]=true;}
+    peerNames[chat]=r.nick||('@'+chat);
+    if(!$('si-'+chat))addSbItem(chat);
+    try{_watchPresence(chat);_fetchProfile(chat);}catch(e){}
+  }
+  let msg;
+  try{msg=await _mlMaterialize(key,r);}
+  catch(e){if(!op.cancelled&&owner===myUsername)_mlRetryMedia(key,r);return;}
+  if(op.cancelled||owner!==myUsername||chatHist[chat]!==hist)return;
+  _mlCancelMediaRetry(key);
+  if(have&&msg._e2eWait)return;
+  if(have){const i=hist.indexOf(have);if(i>=0)hist.splice(i,1);document.querySelector('[data-msg-id="'+r.id+'"]')?.remove();}
+  if(hist.some(m=>m.id===r.id))return;   // успело прийти другим путём
+  hist.push(msg);
+  const isLast=!hist.some(m=>m!==msg&&(m.ts||0)>(msg.ts||0));
+  if(!isLast)hist.sort((a,b)=>(a.ts||0)-(b.ts||0));
+  if(activeChat===chat){
+    if(isLast){appendMsg(msg);scrollDown();}else _rcRefresh(chat);
+    if(!out)setTimeout(()=>_sendRead(chat),50);
+  }
+  const k=msg.gift?'gift':msg.photoId?'photo':msg.text!=null?'text':msg.voiceData?'voice':msg.slonData?'slon':msg.fileInfo?'file':'text';
+  r={...r,text:msg.text};
+  const pv=ML_PREVIEW[k]||(msg.text||'').slice(0,28);
+  if(isLast)updatePreview(chat,(out?'Вы: ':'')+(k==='text'?(msg.text||'').slice(0,28):pv));
+  // Новое входящее: непрочитанное и уведомление (старое из истории — молча)
+  const seen=+(localStorage.getItem(_mlSeenKey())||0);
+  if(!out&&chat!=='saved'&&(r.ts||0)>seen){
+    if(activeChat!==chat||document.visibilityState!=='visible'){
+      if(activeChat!==chat)addUnread(chat);
+      if((r.ts||0)>_mlSessionStart-120000&&!mutedChats[chat]&&_notifOn('private')){
+        playNotifSound();
+        showDesktopNotif(peerNames[chat]||('@'+chat),_notifText('private',k==='text'?r.text:pv).slice(0,60),peerAvatars[chat]||null,'msg:'+chat,{kind:'msg',chat});
       }
     }
-    if((r.ts||0)>seen)try{localStorage.setItem(_mlSeenKey(),String(r.ts));}catch(e){}
-    saveAll();
-  }finally{_mlPending.delete(r.id);}
+  }
+  if((r.ts||0)>seen)try{localStorage.setItem(_mlSeenKey(),String(r.ts));}catch(e){}
+  saveAll();
 }
 function _mlOnChange(key,r){
   if(!r||!r.chat)return;
-  if(r.del||r.gone)_mlCancelMediaRetry(key);
+  if(r.del||r.gone){
+    const op=_mlPending.get(myUsername+':'+key);
+    if(op)op.cancelled=true;
+    if(typeof _e2eDropWait==='function')_e2eDropWait(key,true);
+    _mlCancelMediaRetry(key);
+  }
   const chat=r.chat,hist=chatHist[chat];if(!hist)return;
   const m=hist.find(x=>x.id===r.id);if(!m)return;
   // зашифрованная правка: расшифровываем новую версию
   if(r.e&&!r.del&&!r.gone&&(r.ev||0)>(m._ev||0)&&typeof _e2eOpen==='function'){
     // заглушка «Зашифрованное сообщение» — отправитель перешифровал: собираем сообщение заново
-    if(m._e2eWait&&typeof _e2eRetry==='function'){_e2eWaiting[key]={...r,chat};_e2eRetry(key);return;}
-    _e2eOpen(key,r).then(p=>{if(p&&p.text!=null){m._ev=r.ev;_mlOnChange(key,{id:r.id,chat,text:p.text});}});
+    if(m._e2eWait)return _mlOnAdd(key,r);
+    const owner=myUsername;
+    return _e2eOpen(key,r).then(p=>{
+      if(!p||p.text==null||owner!==myUsername||!chatHist[chat]?.includes(m)||(m._ev||0)>=r.ev)return;
+      m._ev=r.ev;return _mlOnChange(key,{id:r.id,chat,text:p.text});
+    });
     return;
   }
   if(r.del||r.gone){

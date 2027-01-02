@@ -541,6 +541,8 @@ function _mxCatalogRows(parent,items,label,covers){
   const frag=document.createDocumentFragment();
   for(const [i,t] of items.entries()){
     const row=document.createElement('button');row.type='button';row.className='mm-tr mx-dz-song';
+    if(parent.id==='mxDz'&&parent.closest('#mxRes')?.querySelector('.mxc-title-track [data-catalog-id="'+t.id+'"]'))continue;
+    row.dataset.catalogId=String(t.id);
     const sec=Math.round(t.dur)||0;
     const dur=sec>0?Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'):'';
     row.innerHTML=_mxCv('')+'<span class="mm-tr-t"><b>'+esc(t.title)+'</b><span>'+esc(t.artist)+'</span></span>'+
@@ -597,7 +599,7 @@ async function _mxCatalogResults(d,q,local){
     if(current())d.innerHTML='<div class="px-empty">Каталог не отвечает. <button class="mx-retry" type="button" onclick="_mxSearchRun()">Повторить</button></div>';
   }
 }
-function _mxSearchHtml(){return `<div class="mx-sbox">${_MX_ICO.search}<input id="mxQ" placeholder="Треки, исполнители, плейлисты" value="${esc(_mxS.q).replace(/"/g,'&quot;')}" oninput="_mxS.q=this.value;clearTimeout(_mxS.t);_mxS.t=setTimeout(_mxSearchRun,250)"><button class="mx-source-more" type="button" aria-label="Поиск музыки на YouTube" onclick="_mxCatalogShow()">${_mxYTIcon}</button></div><div id="mxRes"></div>`;}
+function _mxSearchHtml(){return `<div class="mx-sbox">${_MX_ICO.search}<input id="mxQ" placeholder="Трек, альбом, исполнитель" value="${esc(_mxS.q).replace(/"/g,'&quot;')}" oninput="_mxS.q=this.value;clearTimeout(_mxS.t);_mxS.t=setTimeout(_mxSearchRun,250)"><button class="mx-source-more" type="button" aria-label="Поиск музыки на YouTube" onclick="_mxCatalogShow()">${_mxYTIcon}</button></div><div id="mxRes"></div>`;}
 async function _mxSearchRun(){
   const box=$('mxRes');if(!box)return;const q=_mxS.q.trim().toLowerCase();
   if(!q){const r=_mxRq();box.innerHTML=r.length?`<div class="mx-h2">Недавно искали</div>`+r.map((x,i)=>`<div class="mm-tr" onclick="_mxS.q=${esc(JSON.stringify(x)).replace(/"/g,'&quot;')};$('mxQ').value=_mxS.q;_mxSearchRun()">${_mxCv('')}<div class="mm-tr-t"><b>${esc(x)}</b><span>Запрос</span></div><button class="px-mini" onclick="event.stopPropagation();_mxRqDel(${i})">${_MM_ICO.x}</button></div>`).join(''):'<div class="px-empty">Ищи по своей музыке и по каталогу</div>';return;}
@@ -629,13 +631,14 @@ async function _mxSearchRun(){
   }
   if(pl.length)h+=`<div class="mx-h2">Плейлисты</div>`+pl.map(p=>_mxCard(`_mxRqAdd();_spMusicPl('${esc(p.id)}')`,_mmPlCover(p),p.name,'Плейлист · '+_mxN(_mmPlItems(p).length))).join('');
   if(tr.length)h+='<div class="mx-h2">В медиатеке</div>'+tr.map(it=>_mxTrRow(it,'').replace('class="mm-tr','data-library-item class="mm-tr')).join('');
+  h='<div id="mxExplore"></div>'+h;
   h+=`<div id="mxDz" aria-live="polite"></div>`;
   h+=`<div class="mx-other-results"><div class="mx-h2">Треки</div><div id="mxHm"><div class="px-empty">Поиск треков…</div></div></div>`;
   box.innerHTML=h||'<div class="px-empty">Ничего не нашли</div>';
   box.querySelectorAll('[data-library-item]').forEach((row,i)=>row.onclick=()=>_mxPlayLibrary(tr[i],tr));
   _mmPaintPlay();
   const my=_mxS.q;
-  const catalog=_mxCatalogResults($('mxDz'),my.trim(),tr);
+  const catalog=Promise.all([_mxCatalogResults($('mxDz'),my.trim(),tr),_mxReleases.search($('mxExplore'),my.trim(),tr)]);
 
   // Поиск треков: полные треки без цензуры, прослушивание и добавление в медиатеку
   if(typeof _hmSearch==='function'){
@@ -848,6 +851,7 @@ function _mxOpenArtistProfile(name){
   `;
 
   b.innerHTML=h;
+  _mxReleases.localArtist(b,name);
   _mxRows(b.querySelector('.mx-list'),firstTracks,'artist:'+name,ids);
   const more=b.querySelector('#mxArtMoreWrap');
   if(more)more._fill=()=>_mxRows(more.querySelector('.mx-list'),moreTracks,'artist:'+name,ids);

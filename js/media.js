@@ -113,12 +113,73 @@ function _rcElapsed(){
   return _rec.acc+(_rec.paused||!_rec.t0?0:performance.now()-_rec.t0);
 }
 
+// Каждый контур начинается сверху. Из одного пути строятся маска, значок
+// и индикатор времени. Камера и MediaRecorder при смене формы не прерываются.
+const SC_SHAPES={
+  circle:['Круг','M50 0a50 50 0 1 1 0 100a50 50 0 1 1 0-100Z'],
+  square:['Скруглённый квадрат','M50 0H69Q100 0 100 31V69Q100 100 69 100H31Q0 100 0 69V31Q0 0 31 0Z'],
+  hex:['Шестиугольник','M50 1Q54 1 59 4L88 20Q95 24 95 33V67Q95 76 88 80L59 96Q50 102 41 96L12 80Q5 76 5 67V33Q5 24 12 20L41 4Q46 1 50 1Z'],
+  heart:['Сердце','M50 16C30 -7 0 6 0 33C0 57 20 74 45 93Q50 97 55 93C80 74 100 57 100 33C100 6 70 -7 50 16Z']
+};
+function _scShape(k){return typeof k==='string'&&Object.hasOwn(SC_SHAPES,k)?k:'circle';}
+function _scIcon(k){return '<svg viewBox="-8 -8 116 116" aria-hidden="true"><path d="'+SC_SHAPES[k][1]+'"/></svg>';}
+function _scApply(el,k){
+  if(!el)return;
+  k=_scShape(k);
+  const path=SC_SHAPES[k][1];
+  el.dataset.shape=k;
+  el.querySelector('.sc-prog path,#rcCircleRing')?.setAttribute('d',path);
+  if(k==='circle')el.style.removeProperty('--sc-mask');
+  else{
+    const mask='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="white" d="'+path+'"/></svg>';
+    el.style.setProperty('--sc-mask','url("data:image/svg+xml,'+encodeURIComponent(mask)+'")');
+  }
+}
+function _rcShapeKey(){return _getAccountPrefix(myUsername)+'circleShape';}
+function _rcShape(){
+  try{return _scShape(localStorage.getItem(_rcShapeKey()));}catch(e){return 'circle';}
+}
+function _rcShapePick(k,remember=false){
+  k=_scShape(k);
+  if(remember)try{localStorage.setItem(_rcShapeKey(),k);}catch(e){}
+  if(_rec?.mode==='slon')_rec.shape=k;
+  const btn=$('rcShapeBtn');
+  if(btn){btn.innerHTML=_scIcon(k);btn.title='Форма видеосообщения · '+SC_SHAPES[k][0];}
+  _scApply($('rcCircle'),k);
+  $('rcShapes')?.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.shape===k)));
+}
+function _rcShapeMenu(show){
+  const menu=$('rcShapes');if(!menu)return;
+  menu.hidden=!show;$('rcShapeBtn')?.setAttribute('aria-expanded',String(show));
+  if(show)_rcShapePick(_rec?.shape||_rcShape());
+}
+function _rcShapeInit(){
+  const btn=$('rcShapeBtn'),menu=$('rcShapes');if(!btn||!menu)return;
+  for(const [k,[name]] of Object.entries(SC_SHAPES)){
+    const b=document.createElement('button');b.type='button';b.dataset.shape=k;
+    b.innerHTML=_scIcon(k);b.title=name;b.setAttribute('aria-label',name);
+    b.onclick=()=>{_rcShapePick(k,true);if(!_rec)_rcShapeMenu(false);};
+    menu.append(b);
+  }
+  btn.onclick=()=>_rcShapeMenu(menu.hidden);
+  document.addEventListener('pointerdown',e=>{
+    if(!menu.hidden&&!_rec&&!menu.contains(e.target)&&!btn.contains(e.target))_rcShapeMenu(false);
+  },true);
+  document.addEventListener('keydown',e=>{
+    if(!menu.hidden&&!_rec&&e.key==='Escape'){e.preventDefault();_rcShapeMenu(false);btn.focus();}
+  });
+  _rcShapePick(_rcShape());
+}
+
 // Режим кнопки: микрофон ↔ камера (иконка плавно перетекает)
 function _rcSetMode(m){
   _rcMode=m==='slon'?'slon':'voice';
   try{localStorage.setItem('sl_recMode',_rcMode);}catch(e){}
   const b=$('voiceRecBtn');if(!b)return;
   b.classList.toggle('mode-slon',_rcMode==='slon');
+  $('inpWrap')?.classList.toggle('rc-camera',_rcMode==='slon');
+  if(!_rec)_rcShapeMenu(false);
+  if(_rcMode==='slon')_rcShapePick(_rcShape());
   b.title=_rcMode==='slon'?'Слонкружок — удерживай для записи':'Голосовое — удерживай для записи';
 }
 function _rcToggleMode(){
@@ -134,6 +195,7 @@ function startSlonRec(){_rcSetMode('slon');_rcBegin(true);}
 function _rcInit(){
   const b=$('voiceRecBtn');if(!b||b._rcInit)return;
   b._rcInit=true;
+  _rcShapeInit();
   _rcSetMode(_rcMode);
   b.addEventListener('contextmenu',e=>e.preventDefault());
   // На телефоне долгое нажатие иначе вызывает выделение/лупу/меню и обрывает жест
@@ -192,9 +254,11 @@ async function _rcBegin(locked){
   if(activeChat==='ai'){toast(_rcMode==='slon'?'Слонкружки недоступны с ИИ':'Голосовые недоступны с ИИ');return;}
   if(!activeChat){return;}
   const mode=_rcMode;
-  _rec={mode,chat:activeChat,locked:!!locked,paused:false,acc:0,t0:0,levels:[],mr:null,stream:null};
+  _rec={mode,chat:activeChat,owner:myUsername,shape:mode==='slon'?_rcShape():null,locked:!!locked,paused:false,acc:0,t0:0,levels:[],mr:null,stream:null};
   const me=_rec;
+  _rcShapeMenu(false);
   _rcShowBar(true);
+  if(locked)$('inpWrap')?.classList.add('rc-locked');
   let stream=null;
   try{
     stream=await _rcGetStream(mode);
@@ -210,7 +274,7 @@ async function _rcBegin(locked){
   }
   if(!stream.getAudioTracks().length){stream.getTracks().forEach(t=>t.stop());if(_rec===me){_rec=null;_rcShowBar(false);}toast('Микрофон не найден');return;}
   // Пока спрашивали разрешение, запись отменили или палец уже отпустили
-  if(_rec!==me||me.releasedEarly){
+  if(_rec!==me||me.releasedEarly||me.chat!==activeChat||me.owner!==myUsername){
     stream.getTracks().forEach(t=>t.stop());
     if(_rec===me){_rec=null;_rcShowBar(false);}
     return;
@@ -346,14 +410,15 @@ function _rcStop(send){
   const dur=Math.max(1,Math.round(ms/1000));
   const wave=_rcWaveOf(me.levels,48);
   me.mr.onstop=()=>{
+    if(me.owner!==myUsername||me.chat!==activeChat)return;
     if(!me.chunks.length){toast('Запись пустая — микрофон не отдал звук');return;}
     const type=me.chunks[0].type||me.mime;
     const blob=new Blob(me.chunks,{type});
     if(me.mode==='slon'){
-      sendSlonMsg(URL.createObjectURL(blob),dur,type,true);
+      sendSlonMsg(URL.createObjectURL(blob),dur,type,true,me.shape);
     }else{
       const fr=new FileReader();
-      fr.onload=e=>sendVoiceMsg(e.target.result,dur,type,wave);
+      fr.onload=e=>{if(me.owner===myUsername&&me.chat===activeChat)sendVoiceMsg(e.target.result,dur,type,wave);};
       fr.readAsDataURL(blob);
     }
   };
@@ -403,12 +468,17 @@ function _rcShowBar(on,cancelled){
 function _rcShowCircle(stream){
   _slonFacing='user';_slonStream=stream;
   const c=$('rcCircle'),v=$('rcCircleVid');if(!c||!v)return;
-  v.srcObject=stream;v.play().catch(()=>{});
+  v.srcObject=stream;v.style.transform='';v.play().catch(()=>{});
+  $('rcCircleRing').style.strokeDashoffset='1';
+  _rcShapeMenu(true);
+  $('msgs')?.classList.add('sc-recording');
   const flip=$('slonFlipBtn');
   if(flip)flip.style.display=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)?'flex':'none';
   c.classList.add('show');
 }
 function _rcHideCircle(){
+  $('msgs')?.classList.remove('sc-recording');
+  _rcShapeMenu(false);
   const c=$('rcCircle'),v=$('rcCircleVid');
   if(c)c.classList.remove('show');
   if(v)setTimeout(()=>{if(!c?.classList.contains('show'))v.srcObject=null;},300);
@@ -420,8 +490,9 @@ function sendVoiceMsg(dataUrl,dur,mimeType,wave){
   _saveMediaToIdb(mid,'voice',dataUrl).catch(()=>{});
   const msg={id:mid,sender:'me',ts,time:fmtTime(ts),voiceData:'idb:'+mid+':voice',voiceDur:dur};
   if(wave)msg.voiceWave=wave;
-  if(!chatHist[activeChat])chatHist[activeChat]=[];
-  chatHist[activeChat].push(msg);appendMsg(msg);scrollDown();
+  const hist=activeChat.startsWith('g_')?grpHist:chatHist;
+  if(!hist[activeChat])hist[activeChat]=[];
+  hist[activeChat].push(msg);appendMsg(msg);scrollDown();
   updatePreview(activeChat,'Вы: Голосовое');
   if(activeChat.startsWith('g_')){
     // Группа: загружаем один раз, публикуем в grp_msgs
@@ -433,36 +504,31 @@ function sendVoiceMsg(dataUrl,dur,mimeType,wave){
   saveAll();
 }
 
-function sendSlonMsg(dataUrl,dur,mimeType,isBlobUrl=false){
-  const mid='sc'+Date.now();
-  const ts=Date.now();
-  // Если передан Blob URL — используем его напрямую, не конвертируем
-  const slonData=dataUrl;
-  const msg={id:mid,sender:'me',ts,time:fmtTime(ts),slonData,slonDur:dur,isUrl:isBlobUrl};
-  if(!chatHist[activeChat])chatHist[activeChat]=[];
-  chatHist[activeChat].push(msg);appendMsg(msg);scrollDown();
-  updatePreview(activeChat,'Вы: Слонкружок');
-  if(activeChat.startsWith('g_')){
-    // Группа
-    if(isBlobUrl){
-      fetch(dataUrl).then(r=>r.blob()).then(blob=>{
-        const reader=new FileReader();
-        reader.onload=e=>_sendGrpMedia(activeChat,mid,'slon',e.target.result,dur,mimeType);
-        reader.readAsDataURL(blob);
-      }).catch(e=>console.warn('slon fetch error:',e));
-    }else{_sendGrpMedia(activeChat,mid,'slon',dataUrl,dur,mimeType);}
-  }else if(activeChat!=='ai'){
-    const chat=activeChat;
-    const go=d=>_mlSendMedia(chat,mid,'slon',d,{mime:mimeType,ts,dur});
-    if(isBlobUrl){
-      fetch(dataUrl).then(r=>r.blob()).then(blob=>{const rd=new FileReader();rd.onload=e=>go(e.target.result);rd.readAsDataURL(blob);})
-        .catch(e=>console.warn('slon fetch error:',e));
-    }else go(dataUrl);
-  }
+function sendSlonMsg(dataUrl,dur,mimeType,isBlobUrl=false,shape='circle'){
+  const chat=activeChat,owner=myUsername;
+  if(!chat||chat==='ai')return;
+  const ts=Date.now(),mid='sc'+ts,slonShape=_scShape(shape);
+  const group=chat.startsWith('g_'),hist=group?grpHist:chatHist;
+  const msg={id:mid,sender:'me',ts,time:fmtTime(ts),slonData:dataUrl,slonDur:dur,slonShape,isUrl:isBlobUrl};
+  if(!group&&chat!=='saved')msg.status='sent';
+  if(!hist[chat])hist[chat]=[];
+  hist[chat].push(msg);appendMsg(msg);scrollDown();
+  updatePreview(chat,'Вы: Слонкружок');
+  const send=d=>{
+    if(owner!==myUsername)return;
+    if(group)return _sendGrpMedia(chat,mid,'slon',d,dur,mimeType,slonShape);
+    return _mlSendMedia(chat,mid,'slon',d,{mime:mimeType,ts,dur,slonShape});
+  };
+  if(isBlobUrl){
+    fetch(dataUrl).then(r=>r.blob()).then(blob=>{
+      const rd=new FileReader();rd.onload=()=>send(rd.result);rd.onerror=()=>toast('Не удалось прочитать видео');
+      rd.readAsDataURL(blob);
+    }).catch(()=>toast('Не удалось открыть видеосообщение'));
+  }else send(dataUrl);
   saveAll();
 }
 
-async function _sendGrpMedia(gid, mid, kind, dataUrl, dur, mimeType){
+async function _sendGrpMedia(gid,mid,kind,dataUrl,dur,mimeType,slonShape){
   if(!window._fbDb||!_fbMode)return;
   const nick=myNick||('@'+myUsername);
   const avatar=myAvatar||null;
@@ -473,7 +539,7 @@ async function _sendGrpMedia(gid, mid, kind, dataUrl, dur, mimeType){
     // Храним данные под именем отправителя — все участники читают отсюда
     const base='grp_media/'+gid+'/'+mid;
     await window._fbSet(window._fbRef(db,base+'/meta'),
-      {kind,dur,mime:mimeType,nick,avatar,total:totalChunks,from:myUsername,ts});
+      {kind,dur,mime:mimeType,nick,avatar,total:totalChunks,from:myUsername,ts,...(kind==='slon'?{slonShape:_scShape(slonShape)}:{})});
     for(let i=0;i<totalChunks;i++){
       await window._fbSet(window._fbRef(db,base+'/chunks/'+i),
         dataUrl.slice(i*FB_MEDIA_CHUNK,(i+1)*FB_MEDIA_CHUNK));
@@ -731,31 +797,7 @@ async function _vbTranscribe(msg,div,btn,txtEl,getSrc){
   }finally{div.classList.remove('vb-tr-busy');}
 }
 
-// ── Слонкружок в переписке (как кружок в Telegram) + уши и хобот ──
-// Всё рисуется в одной коробке 146×127 «единиц», где сам круг — 100 единиц:
-// уши и хобот целиком помещаются внутрь, ничего не обрезается.
-const SC_DECO=`<svg class="sc-deco" viewBox="0 0 146 127" aria-hidden="true">
-  <defs>
-    <linearGradient id="scSkin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9c5d3"/><stop offset="1" stop-color="#8e9cae"/></linearGradient>
-    <radialGradient id="scInner" cx=".45" cy=".45" r=".7"><stop offset="0" stop-color="#ffd1dc"/><stop offset="1" stop-color="#ee9fb4"/></radialGradient>
-  </defs>
-  <g class="sc-ear sc-ear-l">
-    <path d="M45 15C31 1 7 3 2.5 23.5-.5 42 4.5 62 14.5 74.5 22.5 84 33 88.5 39 84Z" fill="url(#scSkin)" stroke="#66748a" stroke-width="1.6" stroke-linejoin="round"/>
-    <path d="M39 22C29 11 13 13 9.5 28 7 42 11.5 58 19.5 68 25 74.5 31.5 76.5 35 72Z" fill="url(#scInner)"/>
-    <path d="M12 36c2-6 6-10 12-11" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6" stroke-linecap="round"/>
-  </g>
-  <g class="sc-ear sc-ear-r"><g transform="translate(146 0) scale(-1 1)">
-    <path d="M45 15C31 1 7 3 2.5 23.5-.5 42 4.5 62 14.5 74.5 22.5 84 33 88.5 39 84Z" fill="url(#scSkin)" stroke="#66748a" stroke-width="1.6" stroke-linejoin="round"/>
-    <path d="M39 22C29 11 13 13 9.5 28 7 42 11.5 58 19.5 68 25 74.5 31.5 76.5 35 72Z" fill="url(#scInner)"/>
-    <path d="M12 36c2-6 6-10 12-11" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="1.6" stroke-linecap="round"/>
-  </g></g>
-  <g class="sc-trunk">
-    <path d="M73 92C72.5 106 74 115.5 81 118.5 86.5 120.5 90.5 116 88.5 111.5" fill="none" stroke="#66748a" stroke-width="13" stroke-linecap="round"/>
-    <path d="M73 92C72.5 106 74 115.5 81 118.5 86.5 120.5 90.5 116 88.5 111.5" fill="none" stroke="url(#scSkin)" stroke-width="10" stroke-linecap="round"/>
-    <path d="M69.5 104.5h7M70.5 110.5l6.5-1.2M75 116l5-3.4" fill="none" stroke="#66748a" stroke-width="1" stroke-linecap="round"/>
-    <ellipse cx="88.6" cy="111.2" rx="2.1" ry="1.4" fill="#4d5869" transform="rotate(-30 88.6 111.2)"/>
-  </g>
-</svg>`;
+// ── Видеосообщения ──
 const SC_PLAY='<svg viewBox="0 0 24 24"><path d="M8.5 5.6v12.8c0 .8.9 1.3 1.6.9l10-6.4a1 1 0 0 0 0-1.8l-10-6.4c-.7-.4-1.6.1-1.6.9z"/></svg>';
 function _scFmt(s){s=Math.max(0,Math.round(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');}
 let _scPlaying=null;   // кружок, который сейчас играет со звуком
@@ -783,22 +825,23 @@ function renderSlonBub(msg,isOut){
   const dur=msg.slonDur||0;
   const wrap=document.createElement('div');
   wrap.className='sc-bub'+(isOut?' sc-out':' sc-inc')+(msg.slonPlayed?'':' vb-unplayed');
-  const time=(msg.time||'')+(isOut?' <span class="sc-ticks">✓✓</span>':'');
+  const time=esc(msg.time||'')+(isOut&&msg.status?' <span class="ticks '+(msg.status==='read'?'read':'')+'">'+
+    (msg.status==='wait'?_msgWaitSvg:['read','delivered'].includes(msg.status)?'✓✓':'✓')+'</span>':'');
   wrap.innerHTML=`
     <div class="sc-box">
-      ${SC_DECO}
-      <div class="sc-face">
+      <button type="button" class="sc-face" aria-label="Включить видеосообщение со звуком">
         <video playsinline muted loop preload="metadata"></video>
-        <svg class="sc-prog" viewBox="0 0 100 100"><circle cx="50" cy="50" r="48.6" pathLength="1"/></svg>
-        <div class="sc-state">${SC_PLAY}</div>
-      </div>
-      <button class="sc-tr vb-tr" title="Расшифровать">${VB_TR}</button>
-      <span class="sc-pill sc-dur"><span class="sc-dur-t">${_scFmt(dur)}</span><i class="vb-dot"></i></span>
+        <svg class="sc-prog" viewBox="0 0 100 100" aria-hidden="true"><path pathLength="1"/></svg>
+        <span class="sc-state">${SC_PLAY}</span>
+      </button>
+      <button type="button" class="sc-tr vb-tr" aria-label="Расшифровать видео" title="Расшифровать">${VB_TR}</button>
+      <span class="sc-pill sc-dur"><svg class="sc-mute" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 7h3l4-3v10l-4-3H2zM12.5 7l4 4m0-4-4 4"/></svg><span class="sc-dur-t">${_scFmt(dur)}</span><i class="vb-dot"></i></span>
       <span class="sc-pill sc-time">${time}</span>
     </div>
     <div class="sc-text vb-text"></div>`;
   const vid=wrap.querySelector('video'),face=wrap.querySelector('.sc-face');
-  const ring=wrap.querySelector('.sc-prog circle'),durT=wrap.querySelector('.sc-dur-t');
+  _scApply(face,msg.slonShape);
+  const ring=wrap.querySelector('.sc-prog path'),durT=wrap.querySelector('.sc-dur-t');
   const trBtn=wrap.querySelector('.sc-tr'),txtEl=wrap.querySelector('.sc-text');
   if(msg.voiceText){txtEl.textContent=msg.voiceText;wrap.classList.add('vb-tr-open');trBtn.innerHTML=VB_TR_UP;}
 
@@ -840,6 +883,7 @@ function renderSlonBub(msg,isOut){
 
   const stopLoud=()=>{
     vid._scLoud=false;wrap.classList.remove('sc-loud','sc-paused');
+    face.setAttribute('aria-label','Включить видеосообщение со звуком');
     vid.muted=true;vid.loop=true;ring.style.strokeDashoffset='1';
     durT.textContent=_scFmt(msg.slonDur||vid.duration||0);
     if(_scPlaying===stopLoud)_scPlaying=null;
@@ -861,11 +905,14 @@ function renderSlonBub(msg,isOut){
       _scPlaying=stopLoud;
       vid._scLoud=true;vid.loop=false;vid.currentTime=0;vid.muted=false;
       wrap.classList.add('sc-loud');
-      vid.play().catch(()=>{vid.muted=true;vid.play().catch(()=>{});});
+      face.setAttribute('aria-label','Пауза');
+      vid.play().catch(()=>{if(vid._scLoud&&vid.isConnected){stopLoud();toast('Не удалось включить видео');}});
       if(!msg.slonPlayed){msg.slonPlayed=true;wrap.classList.remove('vb-unplayed');_vbSaveSoon();}
       if(_vbAudio&&!_vbAudio.paused)_vbAudio.pause();
-    }else if(vid.paused){vid.play().catch(()=>{});wrap.classList.remove('sc-paused');}
-    else{vid.pause();wrap.classList.add('sc-paused');}
+    }else if(vid.paused){
+      try{await vid.play();wrap.classList.remove('sc-paused');face.setAttribute('aria-label','Пауза');}
+      catch(e){toast('Не удалось продолжить видео');}
+    }else{vid.pause();wrap.classList.add('sc-paused');face.setAttribute('aria-label','Продолжить');}
   };
   trBtn.onclick=()=>_vbTranscribe(msg,wrap,trBtn,txtEl,vid._scLoad);
   return wrap;
@@ -913,6 +960,7 @@ async function flipSlonCamera(){
   // Обновляем превью
   const preview=$('rcCircleVid');
   if(preview){
+    preview.style.transform=newFacing==='environment'?'none':'';
     preview.srcObject=_slonStream||newStream;
     preview.play().catch(()=>{});
   }

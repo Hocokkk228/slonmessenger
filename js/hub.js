@@ -12,6 +12,31 @@ const _hubPres={};   // pid -> {online,ts,ls} с нашего сервера
 function _hubMlKey(){return _getAccountPrefix(myUsername)+'hubMlUpd'+(SRV_KIND==='cf'?'_cf':'');}
 function _hubVaultKey(){return _e2eK(SRV_KIND==='cf'?'vsince_cf':'vsince');}
 function _hubSince(k){try{return +localStorage.getItem(k)||0;}catch(e){return 0;}}
+// Только полностью обработанные страницы подтверждают позицию. У каждого
+// открытого окна свой прогресс, даже если у них общий localStorage.
+let _hubPoints=null;
+function _hubRead(ws,kind){
+  if(ws!==_hubWs||ws.reads[kind])return false;
+  const pos=_hubPoints[kind];
+  // Небольшое перекрытие для запоздалой записи с соседним временем.
+  return _hubSend({t:kind,since:pos?Math.max(1,pos-5000):0});
+}
+function _hubReadEnd(ws,kind,items,more,ok=true){
+  const pull=ws.reads[kind];
+  delete ws.reads[kind];
+  if(!pull||!ok)return false;
+  const last=items.reduce((n,x)=>Math.max(n,Number(x.upd)||0),0);
+  if(last>_hubPoints[kind]){
+    _hubPoints[kind]=last;
+    const k=kind==='ml_sync'?_hubMlKey():_hubVaultKey();
+    try{if(last>_hubSince(k))localStorage.setItem(k,String(last));}catch(e){}
+  }
+  if(more&&last>pull.since){
+    return _hubSend({t:kind,since:last},pull.repeat);
+  }
+  if(pull.repeat)return _hubSend({t:kind,since:0});
+  return false;
+}
 function _hubWatch(ws,kind,ms){
   if(ws[kind])return;
   ws[kind]=setTimeout(()=>{if(_hubWs===ws)_hubLost(ws);},ms);
@@ -77,10 +102,20 @@ function _hubRestore(){
     }
   }catch(e){}
 }
-function _hubSend(o){
+function _hubSend(o,repeat=false){
   const ws=_hubWs,control=o.t==='vault_sync'||o.t==='ml_sync';
   if(!ws||ws.readyState!==1||(!_hubUp&&!control)||_hubUser!==myUsername)return false;
   try{
+    if(control){
+      const active=ws.reads[o.t];
+      if(active){
+        // Полную перечитку после получения ключа не теряем за инкрементной.
+        if(o.since===0&&active.since>0)active.repeat=true;
+        return true;
+      }
+      ws.reads[o.t]={since:o.since,repeat};
+      if(o.t==='vault_sync')ws.vaultStarted=true;
+    }
     const s=JSON.stringify(o);
     // Лимит шлюза задан в байтах UTF-8, включая кириллицу.
     if(SRV_KIND==='yc'&&(s.length>100000||s.length>33333&&new TextEncoder().encode(s).length>100000)){
@@ -163,12 +198,15 @@ function _hubConnect(){
   if(_hubWs&&_hubWs.readyState<=1&&_hubUser===myUsername)return;
   const changed=_hubUser!==myUsername;
   _hubReset(_hubWs);
-  if(changed){_hubRetry=0;_hubPresInit=false;_hubRestore();}
+  if(changed||!_hubPoints){
+    _hubRetry=0;_hubPresInit=false;_hubRestore();
+    _hubPoints={ml_sync:_hubSince(_hubMlKey()),vault_sync:_hubSince(_hubVaultKey())};
+  }
   _hubBlocked=false;_hubUser=myUsername;_updShow(true);
   let ws;
   try{ws=new WebSocket(_hubUrl(_wsUrl(),_apiToken()));}
   catch(e){_hubLost(null);return;}
-  _hubWs=ws;
+  _hubWs=ws;ws.reads={};ws.work={};ws.latest=new Map();ws.keysInFlight=new Map();
   if(typeof _e2eInit==='function')_e2eInit();
   _hubWatch(ws,'opening',14000);
   ws.onopen=()=>{
@@ -176,8 +214,7 @@ function _hubConnect(){
     _hubClear(ws,'opening');
     // Открытый транспорт ещё не подтверждает работоспособность журнала.
     _hubAwaitVault=typeof _e2eOn!=='undefined'&&_e2eOn&&_e2eUser===myUsername;
-    if(_hubAwaitVault)_hubSend({t:'vault_sync',since:_hubSince(_hubVaultKey())});
-    else _hubSend({t:'ml_sync',since:_hubSince(_hubMlKey())});
+    _hubRead(ws,_hubAwaitVault?'vault_sync':'ml_sync');
   };
   ws.onmessage=e=>{
     if(_hubWs!==ws||_hubUser!==myUsername)return;
@@ -197,7 +234,9 @@ function _hubReceive(ws,m){
   _hubLastRx=Date.now();
   if(m.t==='pong'||m.t==='pres'||m.t==='ml_batch')_hubClear(ws,'heartbeat');
   if(m.t==='ml_batch'&&!_hubUp){
-    _hubUp=true;_hubRetry=0;
+    _hubUp=true;_hubRetry=0;ws.checkedAt=Date.now();
+    // Инициализация могла завершиться после onopen, но до ml_batch.
+    if(!ws.vaultStarted&&typeof _e2eOn!=='undefined'&&_e2eOn&&_e2eUser===myUsername)_hubRead(ws,'vault_sync');
     ws.replaying=new Set(_hubPending.keys());
     if(!_fbMode&&typeof setNet==='function')setNet(true,'@'+myUsername);
     if(typeof updateReconBanner==='function')updateReconBanner();
@@ -210,9 +249,16 @@ function _hubReceive(ws,m){
       if(typeof _sendRead==='function'&&activeChat)_sendRead(activeChat,true);
     },1000);
   }
-  _hubDispatch(m,ws).catch(()=>{
-    if(_hubWs===ws&&(m.t==='ml_batch'||m.t==='vault_batch'))_hubLost(ws);
-  });
+  // Порядок внутри журнала важен, но загрузка медиа не должна блокировать
+  // приём ключей, звонков, подтверждений или heartbeat.
+  const queue=m.t==='ml_batch'?'ml':m.t==='vault'||m.t==='vault_batch'?'vault':'';
+  const run=async()=>{
+    if(ws!==_hubWs||_hubUser!==myUsername)return;
+    try{await _hubDispatch(m,ws);}
+    catch(e){if((queue||m.t==='ml')&&_hubWs===ws)_hubLost(ws);}
+  };
+  if(queue)ws.work[queue]=ws.work[queue]?ws.work[queue].then(run):run();
+  else run();
 }
 function _hubProbe(){
   const ws=_hubWs;
@@ -225,6 +271,11 @@ function _hubPulse(){
     if(Date.now()-_hubLastRx>455000)_hubProbe();
     return;
   }
+  // Сокет может отвечать на ping, но пропустить отдельную рассылку.
+  if(!document.hidden&&Date.now()-_hubWs.checkedAt>=180000){
+    _hubResume(true);
+    return;
+  }
   // Обычный запрос статуса заодно проверяет соединение, без второго вызова функции.
   if(!document.hidden&&SRV_KIND==='yc'){
     _hubPollPresence().then(sent=>{
@@ -235,7 +286,35 @@ function _hubPulse(){
     if(!document.hidden)_hubPollPresence().catch(()=>{});
   }
 }
-function _hubMlUpd(upd){if(upd>_hubSince(_hubMlKey()))try{localStorage.setItem(_hubMlKey(),String(upd));}catch(e){}}
+// Точечное обновление может обогнать страницу со старой версией.
+function _hubAccept(ws,kind,it){
+  if(!it.key||!it.upd)return true;
+  const key=kind+it.key,prev=ws.latest.get(key);
+  if(prev>it.upd)return false;
+  if(ws.latest.size>=1500)ws.latest.delete(ws.latest.keys().next().value);
+  ws.latest.set(key,it.upd);
+  return true;
+}
+// Только версии одной записи ждут друг друга. Загрузка крупного
+// вложения не задерживает новое сообщение в соседнем чате.
+function _hubRecord(ws,it,batch){
+  const prior=ws.keysInFlight.get(it.key);
+  const apply=()=>_hubApplyRecord(ws,it,batch);
+  const task=(prior?prior.then(apply):apply()).finally(()=>{
+    if(ws.keysInFlight.get(it.key)===task)ws.keysInFlight.delete(it.key);
+  });
+  ws.keysInFlight.set(it.key,task);
+  return task;
+}
+async function _hubApplyRecord(ws,it,batch){
+  if(ws!==_hubWs||_hubUser!==myUsername)return;
+  const {key,rec}=it;
+  if(!rec||!_hubAccept(ws,'m',it))return;
+  if(rec.out&&(rec.del||rec.gone||rec.edited||rec.ev))_hubForget(key);
+  if(rec.del||rec.gone){await _mlOnChange(key,rec);return;}
+  await _mlOnAdd(key,rec);
+  if((batch||it.chg)&&ws===_hubWs&&_hubUser===myUsername)await _mlOnChange(key,rec);
+}
 
 async function _hubDispatch(m,ws=_hubWs){
   switch(m.t){
@@ -246,38 +325,31 @@ async function _hubDispatch(m,ws=_hubWs){
     case 'self':{
       const p=m.payload||{};
       if(p.type==='profile_sync'){if(typeof _psRemote==='function')_psRemote(p);}
+      else if(p.type==='e2e_devices_changed'&&typeof _e2eDeviceNotice==='function')_e2eDeviceNotice();
       else if(p.type==='call_sync'){if(typeof _callSyncApply==='function')_callSyncApply(p.key,p);}
       else if(p.type==='dev_active'){if(typeof _onDevActive==='function')_onDevActive(p);}
       else if(p.type==='mm_sync'){if(typeof _mmLoad==='function'){_mmLoad(true).then(()=>{if(typeof _mxRefresh==='function')_mxRefresh();if(typeof _mmPaint==='function')_mmPaint();});}}
       break;}
     case 'ml':
-      if(m.rec?.out&&(m.rec.del||m.rec.gone||m.rec.edited||m.rec.ev))_hubForget(m.key);
-      if(m.rec?.del||m.rec?.gone||m.chg)_mlOnChange(m.key,m.rec);
-      else await _mlOnAdd(m.key,m.rec);
-      if(ws===_hubWs&&_hubUser===myUsername)_hubMlUpd(m.upd);break;
+      await _hubRecord(ws,m,false);break;
     case 'ml_batch':
-      await _hubBatch(async()=>{
-        for(const it of m.items||[]){
+      if(m.items.length)await _hubBatch(async()=>{
+        for(const it of m.items){
           if(ws!==_hubWs||_hubUser!==myUsername)return;
-          if(it.rec?.out&&(it.rec.del||it.rec.gone||it.rec.edited||it.rec.ev))_hubForget(it.key);
-          if(it.rec?.del||it.rec?.gone)_mlOnChange(it.key,it.rec);
-          else{await _mlOnAdd(it.key,it.rec);_mlOnChange(it.key,it.rec);}
-          if(ws===_hubWs&&_hubUser===myUsername)_hubMlUpd(it.upd);
+          await _hubRecord(ws,it,true);
         }
       });
       if(ws!==_hubWs||_hubUser!==myUsername)return;
-      // сервер отдаёт до 1000 записей — если упёрлись, догоняем дальше
-      if(m.more||(!m.full&&(m.items||[]).length>=1000)){_hubSend({t:'ml_sync',since:_hubSince(_hubMlKey())});break;}
-      if(ws?.replaying){const pending=ws.replaying;ws.replaying=null;_hubReplay(pending);}
+      if(_hubReadEnd(ws,'ml_sync',m.items,m.more||(!m.full&&m.items.length>=1000)))break;
+      if(ws.replaying){const pending=ws.replaying;ws.replaying=null;_hubReplay(pending);}
       _updShow(false);
       break;
-    case 'vault':await _e2eOnVault([m]);break;
+    case 'vault':if(_hubAccept(ws,'v',m))await _e2eOnVault([m]);break;
     case 'vault_batch':{
-      const saved=await _hubBatch(()=>_e2eOnVault(m.items,true));
+      const saved=await _e2eOnVault(m.items.filter(it=>_hubAccept(ws,'v',it)),true);
       if(ws!==_hubWs||_hubUser!==myUsername)return;
-      // Не зацикливаем загрузку, если на телефоне закончилось место.
-      if(saved!==false&&m.more){_hubSend({t:'vault_sync',since:_hubSince(_hubVaultKey())});break;}
-      if(_hubAwaitVault){_hubAwaitVault=false;_hubSend({t:'ml_sync',since:_hubSince(_hubMlKey())});}
+      if(_hubReadEnd(ws,'vault_sync',m.items,m.more,saved!==false))break;
+      if(_hubAwaitVault){_hubAwaitVault=false;_hubRead(ws,'ml_sync');}
       break;}
     case 'ml_ack':{
       const target=_hubPending.get(m.key)?.packet.chat;
@@ -322,10 +394,14 @@ function _hubResume(force){
   if(!_hubWs||_hubUser!==myUsername||_hubWs.readyState>1){_hubConnect();return;}
   if(!_hubUp)return;
   if(force||Date.now()-_hubLastRx>45000){
-    if(!_hubWs.ml_sync&&!_hubAwaitVault)_hubSend({t:'ml_sync',since:_hubSince(_hubMlKey())});
+    const ws=_hubWs;
+    ws.checkedAt=Date.now();
+    if(!ws.reads.ml_sync&&!_hubAwaitVault)_hubRead(ws,'ml_sync');
+    if(_hubWs===ws&&!ws.reads.vault_sync&&typeof _e2eOn!=='undefined'&&_e2eOn&&_e2eUser===myUsername)_hubRead(ws,'vault_sync');
   }
 }
-document.addEventListener('visibilitychange',()=>_hubResume(false));
+document.addEventListener('visibilitychange',()=>_hubResume(true));
+window.addEventListener('pageshow',e=>{if(e?.persisted)_hubResume(true);});
 window.addEventListener('online',()=>_hubResume(true));
 try{navigator.connection?.addEventListener('change',()=>_hubResume(true));}catch(e){}
 setInterval(()=>{

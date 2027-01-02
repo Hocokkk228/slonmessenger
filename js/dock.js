@@ -100,6 +100,7 @@
     if(cs&&(cs.classList.contains('show')||cs.classList.contains('active')))return null;
 
     const sp=document.getElementById('spPanel'),top=sp&&sp.classList.contains('open')?_spTopPage():null;
+    if(top?.querySelector('.mxc-page'))return {p:'music',k:_mxS.tab};
     if(top&&(top.classList.contains('mx-page')||top.querySelector('#mmPlPage,#mxLiked,#mxGroup,#mmOfList'))){
       return {p:'music',k:top.classList.contains('mx-page')&&typeof _mxS!=='undefined'?_mxS.tab:''};}
     if(sp&&sp.classList.contains('open'))return {p:'main',k:top?'':'settings'};

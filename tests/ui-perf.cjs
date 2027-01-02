@@ -26,8 +26,9 @@ async function setup(ctx) {
       const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8')
         .replace(/<script src="(?:https:|js\/vendor\/|js\/ai\.js)[^"]*"><\/script>/g, '')
         .replace('<head>', '<head><meta http-equiv="Content-Security-Policy" content="connect-src \'none\'; frame-src \'none\'; worker-src \'none\'">');
+      const testHTML=process.env.CIRCLES?html.replace("connect-src 'none'","connect-src blob:"):html;
       const localArt=process.env.LOCAL_ART?'<meta name="slon-art" content="1">':'';
-      return route.fulfill({ contentType:'text/html', body:process.env.APK ? html.replace('<head>', '<head><base href="/site/">'+localArt):html });
+      return route.fulfill({ contentType:'text/html', body:process.env.APK ? testHTML.replace('<head>', '<head><base href="/site/">'+localArt):testHTML });
     }
     if (!/^(?:js\/[\w-]+\.js|style\.css|(?:icons|img)\/[\w/-]+\.(?:png|webp|avif|svg))$/.test(file)) return route.abort();
     const local = path.join(root, file);
@@ -446,6 +447,8 @@ async function profile(page){
     else if(process.env.TYPING)await require('./ui-typing.cjs')(page,{shot,mobile});
     else if(process.env.ISLAND_MOTION)await require('./ui-island-motion.cjs')(page,{shot,mobile});
     else if(process.env.WINTER_GIFT)await require('./ui-winter-gift.cjs')(page,{shot,mobile});
+    else if(process.env.MUSIC_ALBUMS)await require('./ui-albums.cjs')(page,{shot,mobile});
+    else if(process.env.CIRCLES)await require('./ui-circles.cjs')(page,{shot,mobile});
     else if(process.env.MUSIC_SEARCH)await require('./ui-music-search.cjs')(page,{shot,mobile});
     else if(process.env.MUSIC_GLASS)await require('./ui-music-glass.cjs')(page,{shot,mobile});
     else if(process.env.GLASS_CHECK)await require('./ui-glass.cjs')(page,{shot,mobile});

@@ -208,3 +208,88 @@ test('зависший ответ API отменяется, побочный э�
   await advance(1000);
   assert.equal(await result,'timeout');assert.equal(n,1);
 });
+
+test('новая запись и другая вкладка не перескакивают через страницы истории',async()=>{
+  const {c,sockets,storage,advance,emit}=app(),seen=[];
+  const point='alice:hubMlUpd';
+  storage.set(point,'120000');
+  c._mlOnAdd=async key=>{seen.push(key);};c._mlOnChange=()=>{};
+  c._hubStart();const ws=sockets[0];ws.open();
+  const entry=(key,upd)=>({key,upd,rec:{id:key,chat:'boris'}});
+  ws.message({t:'ml',...entry('live',190000)});
+  await advance(1);
+  assert.equal(storage.get(point),'120000');
+  storage.set(point,'200000'); // другая вкладка уже дочитала дальше
+  ws.message({...batch,more:true,items:[entry('first',125000)]});await advance(1);
+  assert.equal(ws.sent.at(-1).since,125000);
+  ws.message({...batch,items:[entry('next',126000)]});await advance(1);
+  assert.deepEqual(seen,['live','first','next']);
+  emit('online');
+  assert(ws.sent.at(-1).since<=126000);
+  assert.equal(storage.get(point),'200000');
+});
+test('прерванная пачка не фиксирует позицию незаписанных сообщений',async()=>{
+  const {c,sockets,storage,advance}=app();let release;
+  c._mlOnAdd=async key=>{if(key==='slow')await new Promise(r=>release=r);};c._mlOnChange=()=>{};
+  c._hubStart();const ws=sockets[0];ws.open();
+  ws.message({...batch,items:[{key:'one',upd:30,rec:{}},{key:'slow',upd:31,rec:{}}]});
+  await advance(1);
+  assert(!storage.has('alice:hubMlUpd'));
+  ws.close();release();await advance(1050);
+  assert(!storage.has('alice:hubMlUpd'));
+  sockets[1].open();assert.equal(sockets[1].sent[0].since,0);
+});
+test('поздняя правка или удаление ждут исходное сообщение, звонки идут сразу',async()=>{
+  const {c,sockets,advance}=app(),ops=[];let release;
+  c._mlOnAdd=async()=>{await new Promise(r=>release=r);ops.push('add');};
+  c._mlOnChange=(_k,r)=>{if(r.del)ops.push('delete');};
+  c._handleIncoming=()=>ops.push('call');
+  c._hubStart();const ws=sockets[0];ws.open();ws.message(batch);await advance(1);
+  ws.message({t:'ml',key:'a',upd:53,rec:{id:'a',chat:'boris'}});
+  ws.message({t:'ml',key:'a',upd:54,rec:{id:'a',chat:'boris',del:true}});
+  ws.message({t:'data',from:'boris',payload:{type:'call_ring'}});
+  await advance(1);assert.deepEqual(ops,['call']);
+  release();await advance(1);assert.deepEqual(ops,['call','add','delete']);
+});
+test('ключи готовы между открытием сокета и ответом журнала, запрос сейфа не теряется',async()=>{
+  const {c,sockets,advance,emit}=app();
+  c._hubStart();const ws=sockets[0];ws.open();c._e2eOn=true;
+  ws.message(batch);await advance(1);
+  assert.deepEqual(ws.sent.map(x=>x.t),['ml_sync','vault_sync']);
+  ws.message({t:'vault_batch',items:[],more:false});await advance(1);
+  c.document.hidden=true;emit('visibilitychange');await advance(1000);
+  c.document.hidden=false;emit('visibilitychange');emit('online');emit('change');await advance(1);
+  assert.equal(ws.sent.filter(x=>x.t==='ml_sync').length,2);
+  assert.equal(ws.sent.filter(x=>x.t==='vault_sync').length,2);
+});
+test('страницы сейфа продолжаются с отметки своей пачки',async()=>{
+  const {c,sockets,storage,advance}=app();
+  c._e2eOn=true;c._hubStart();const ws=sockets[0];ws.open();
+  storage.set('alice:vsince','240');
+  ws.message({t:'vault_batch',items:[{key:'key1',upd:40}],more:true});await advance(1);
+  assert.deepEqual(ws.sent.at(-1),{t:'vault_sync',since:40});
+  ws.message({t:'vault_batch',items:[],more:false});await advance(1);
+  assert.equal(ws.sent.at(-1).t,'ml_sync');
+});
+test('долгое подключение догоняет пропуски без перехода в фон',async()=>{
+  const {c,sockets,advance}=app();
+  c._hubStart();const ws=sockets[0];ws.open();ws.message(batch);
+  for(let i=0;i<5;i++){await advance(60000);ws.message({t:'pong'});if(ws.sent.at(-1)?.t==='ml_sync')ws.message(batch);}
+  assert(ws.sent.filter(o=>o.t==='ml_sync').length>=2);
+});
+
+test('загрузка ролика не останавливает другой диалог, старая страница не отменяет удаление',async()=>{
+  const {c,sockets,advance}=app(),ops=[];let release;
+  c._mlOnAdd=async key=>{
+    if(key==='clip')await new Promise(r=>release=r);
+    ops.push(key);
+  };
+  c._mlOnChange=(_k,r)=>{if(r.del)ops.push('deleted');};
+  c._hubStart();const ws=sockets[0];ws.open();
+  const msg=(key,upd,extra={})=>({key,upd,rec:{id:key,chat:key,...extra}});
+  ws.message({...batch,items:[msg('clip',10),msg('old',12)]});
+  ws.message({t:'ml',...msg('old',14,{del:true})});
+  ws.message({t:'ml',...msg('fast',15)});
+  await advance(1);assert.deepEqual(ops,['deleted','fast']);
+  release();await advance(1);assert.deepEqual(ops,['deleted','fast','clip']);
+});

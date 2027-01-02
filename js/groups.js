@@ -11,17 +11,19 @@ function _fbSyncGroupToSelf(gid){
 
 function _fbListenMyGroups(){
   if(!_fbReady()||!window._fbDb||!myUsername)return;
+  const owner=myUsername;
   window._fbOnChildAdded(
-    window._fbRef(window._fbDb,'user_groups/'+myUsername),
+    window._fbRef(window._fbDb,'user_groups/'+owner),
     snap=>{
       const gid=snap.key;
       const d=snap.val();
-      if(!gid||!d)return;
-      if(groups[gid])return; // уже есть на этом устройстве
+      if(!gid||!d||owner!==myUsername)return;
+      if(groups[gid]){_fbListenGrpMsgs(gid);return;}
       // Новая группа пришла с другого устройства или при первом входе
       groups[gid]={name:d.name,members:d.members,admin:d.admin,avatar:d.avatar||null,desc:d.desc||''};
       if(!grpHist[gid])grpHist[gid]=[];
       if(!$('si-'+gid))addSbGroup(gid);
+      _fbListenGrpMsgs(gid);
       saveAll();
       toast('Группа "'+d.name+'" синхронизирована');
     }
@@ -40,6 +42,7 @@ function createGroup(name,members,avatar,desc){
   });
   // Записываем группу в Firebase чтобы наши другие устройства тоже её увидели
   _fbSyncGroupToSelf(gid);
+  _fbListenGrpMsgs(gid);
   addSbGroup(gid);openChat(gid);sysMsg(gid,'Группа "'+name+'" создана! Участников: '+(members.length+1));saveAll();
 }
 
@@ -50,6 +53,7 @@ function recvGrpInvite(data){
   sysMsg(data.gid,'Тебя добавили в "'+data.name+'"');toast('Добавлен в "'+data.name+'"!');
   // Записываем группу в Firebase чтобы наши другие устройства тоже её увидели
   _fbSyncGroupToSelf(data.gid);
+  _fbListenGrpMsgs(data.gid);
   data.members.forEach(pid=>{if(pid!==myUsername&&!conns[pid]?.open)silentConnect(pid);});saveAll();
 }
 
@@ -351,40 +355,58 @@ function _fbListenAllGrpMsgs(){
   Object.keys(groups).forEach(gid=>_fbListenGrpMsgs(gid));
 }
 
+function _grpApply(gid,msg){
+  const hist=grpHist[gid];
+  if(!hist||hist.some(m=>m.id===msg.id))return;
+  const last=!hist.length||(hist[hist.length-1].ts||0)<=msg.ts;
+  hist.push(msg);
+  if(!last)hist.sort((a,b)=>(a.ts||0)-(b.ts||0));
+  const label=msg.slonData?'Слонкружок':msg.voiceData?'Голосовое':String(msg.text||'').slice(0,30);
+  const mine=msg.sender==='me';
+  if(last)updatePreview(gid,(mine?'Вы: ':'')+label);
+  if(activeChat===gid){
+    if(last){appendMsg(msg);scrollDown('soft');}else _rcRefresh(gid);
+  }else if(!mine){
+    addUnread(gid);
+    if(!mutedChats[gid]&&_notifOn('groups')){
+      if(msg.text)playNotifSound();
+      toast((groups[gid]?.name||'Группа')+': '+msg.name+': '+_notifText('groups',label));
+    }
+  }
+  saveAll();
+}
+
 function _fbListenGrpMsgs(gid){
   if(_grpMsgListeners[gid]||!window._fbDb)return;
+  const owner=myUsername;
   const ref=window._fbRef(window._fbDb,'grp_msgs/'+gid);
   const unsub=window._fbOnChildAdded(ref,snap=>{
     const d=snap.val();
-    if(!d||!d.sid||d.sid===myUsername)return; // своё уже добавили
-    if(!d.id)return;
+    if(owner!==myUsername||!groups[gid]||!d?.sid||!d.id)return;
+    // Свой аккаунт мог написать с другого устройства. Дубликат определяет id.
+    const mine=d.sid===owner;
     if(!grpHist[gid])grpHist[gid]=[];
     if(grpHist[gid].some(m=>m.id===d.id))return; // дедупликация
     // Медиа-сообщения (voice/slon)
     if(d.type==='voice'||d.type==='slon'||d.type==='file'){
-      _recvGrpMedia(gid,d);return;
-    }
-    if(!groups[gid]){
-      groups[gid]={name:d.gname||'Группа',members:[myUsername,d.sid].filter(Boolean),admin:d.sid};
-      if(!$('si-'+gid))addSbGroup(gid);saveAll();
+      if(!mine||d.type!=='file')_recvGrpMedia(gid,d);
+      return;
     }
     const ts=d.ts||Date.now();
-    const msg={id:d.id,sender:'inc',senderId:d.sid,
+    const msg=mine?{id:d.id,sender:'me',text:d.text,ts,time:fmtTime(ts)}:{id:d.id,sender:'inc',senderId:d.sid,
       name:peerNames[d.sid]||d.nick||('@'+d.sid),
       avatar:d.avatar||peerAvatars[d.sid]||null,
       text:d.text,ts,time:fmtTime(ts)};
     if(d.reply&&d.reply.id)msg.reply={id:String(d.reply.id),name:String(d.reply.name||''),text:String(d.reply.text||'').slice(0,120)};
-    grpHist[gid].push(msg);
-    if(activeChat===gid){appendMsg(msg);scrollDown();}
-    else{addUnread(gid);if(!mutedChats[gid]&&_notifOn('groups')){playNotifSound();toast((groups[gid]?.name||'Группа')+': '+msg.name+': '+_notifText('groups',d.text).slice(0,35));}}
-    saveAll();
+    _grpApply(gid,msg);
     // Удаляем старые сообщения из Firebase (старше 7 дней) чтобы не копить
-    if(ts<Date.now()-7*86400000)window._fbRemove(snap.ref).catch(()=>{});
+    if(!mine&&ts<Date.now()-7*86400000)window._fbRemove(snap.ref).catch(()=>{});
   });
   _grpMsgListeners[gid]=unsub;
 }
 
 async function _recvGrpMedia(gid,d){
+  const owner=myUsername;
   if(!groups[gid]){
     groups[gid]={name:d.gname||'Группа',members:[myUsername,d.sid].filter(Boolean),admin:d.sid};
     if(!$('si-'+gid))addSbGroup(gid);saveAll();
@@ -402,24 +424,24 @@ async function _recvGrpMedia(gid,d){
       const cs=await _fbOnce(base+'/chunks/'+i);
       parts.push(cs?.val()||'');
     }
+    if(owner!==myUsername||!groups[gid]||parts.some(x=>!x))return;
     const dataUrl=parts.join('');
     // Сохраняем в IDB
-    await _saveMediaToIdb(d.id,d.type,dataUrl);
-    const msg={id:d.id,sender:'inc',senderId:d.sid,
+    const stored=await _saveMediaToIdb(d.id,d.type,dataUrl);
+    if(owner!==myUsername||!groups[gid])return;
+    const msg=d.sid===owner?{id:d.id,sender:'me',ts,time:fmtTime(ts)}:{id:d.id,sender:'inc',senderId:d.sid,
       name:peerNames[d.sid]||d.nick||('@'+d.sid),
       avatar:d.avatar||peerAvatars[d.sid]||null,
       ts,time:fmtTime(ts)};
     if(d.type==='voice'){
-      msg.voiceData='idb:'+d.id+':voice';
+      msg.voiceData=stored?'idb:'+d.id+':voice':dataUrl;
       msg.voiceDur=meta.dur||0;
     }else{
-      msg.slonData='idb:'+d.id+':slon';
+      msg.slonData=stored?'idb:'+d.id+':slon':dataUrl;
       msg.slonDur=meta.dur||0;
+      msg.slonShape=_scShape(meta.slonShape);
     }
-    grpHist[gid].push(msg);
-    if(activeChat===gid){appendMsg(msg);scrollDown();}
-    else{addUnread(gid);if(!mutedChats[gid]&&_notifOn('groups'))toast((groups[gid]?.name||'Группа')+': '+(d.type==='voice'?'Голосовое':'Слонкружок'));}
-    saveAll();
+    _grpApply(gid,msg);
   }catch(e){console.warn('_recvGrpMedia error:',e);}
 }
 

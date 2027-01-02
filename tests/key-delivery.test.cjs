@@ -177,3 +177,99 @@ test('при ошибке записи позиция сейфа остаётс�
   await a.c._e2eOnVault([{key:'later',blob:'fixture',upd:17}]);assert.equal(at(),0);
   assert.equal(await a.c._e2eOnVault(batch,true),true);assert.equal(at(),12);
 });
+
+test('две установки и собеседник, по 12 сообщений в обе стороны после входа телефона',async()=>{
+  const {profile}=lab();
+  const pc=profile('alice'),phone=profile('alice'),peer=profile('boris');
+  await Promise.all([pc.init(),peer.init()]);
+  await pc.c._e2eDevices(['alice']);
+  await phone.init();
+  const notice=phone.packets.find(x=>x.t==='self'&&x.payload.type==='e2e_devices_changed');
+  assert(notice);assert.deepEqual(Object.keys(notice.payload),['type']);
+  pc.c._e2eDeviceNotice();
+  for(let i=0;i<24;i++){
+    const [sender,copy]=i%2?[pc,phone]:[phone,pc];
+    const rec={ts:i+1,k:'text',id:'msg'+i,text:'Проверка '+i};
+    await sender.c._mlPost('boris',rec);
+    const p=sender.packets.find(x=>x.t==='ml_post'&&x.rec.id===rec.id);
+    assert.ok(p?.recPeer.e&&p.rec.e);assert.equal(p.rec.text,undefined);
+    const received=await peer.c._mlMaterialize(p.key,{...p.recPeer,chat:'alice'});
+    const mirror=await copy.c._mlMaterialize(p.key,{...p.rec,out:true,chat:'boris'});
+    assert.equal(received.text,rec.text);assert.equal(mirror.text,rec.text);
+  }
+});
+test('оповещение из сейфа не сдвигает отметку истории и открывает запись второго устройства',async()=>{
+  const {profile}=lab(),pc=profile('alice'),phone=profile('alice'),peer=profile('boris');
+  await Promise.all([pc.init(),peer.init()]);
+  pc.c.fixtureKey=await E2E.randomKey();
+  pc.run('_e2eVk=fixtureKey');
+  await pc.c._mlPost('boris',{k:'text',id:'early',text:'До входа',ts:42});
+  await new Promise(r=>setImmediate(r));
+  const packet=pc.packets.find(x=>x.t==='ml_post');
+  const rec={...packet.rec,chat:'boris',out:true};
+  await phone.init();
+  assert((await phone.c._mlMaterialize(packet.key,rec))._e2eWait);
+  await pc.c._e2eSelfSignal(phone.packets.find(p=>p.payload?.type==='e2e_vk_req').payload);
+  await phone.c._e2eSelfSignal(pc.packets.find(p=>p.payload?.type==='e2e_vk').payload);
+  const item=pc.packets.find(x=>x.t==='vault_put'&&x.key===packet.key);
+  assert(item);
+  await phone.c._e2eOnVault([{...item,upd:132}]);
+  assert.equal(phone.c._hubSince(phone.c._hubVaultKey()),0);
+  assert.equal((await phone.c._mlMaterialize(packet.key,rec)).text,'До входа');
+});
+test('когда не удаётся сохранить сеанс, отправка ждёт локальную базу',async()=>{
+  const {profile}=lab(),a=profile('alice'),b=profile('boris');
+  await Promise.all([a.init(),b.init()]);
+  const store=a.c._idb.put;
+  a.c._idb.put=async(k,v)=>k.includes(':s:')?false:store(k,v);
+  const rec={k:'text',id:'hold',text:'Проверь место',ts:43};
+  await a.c._mlPost('boris',rec);
+  assert.equal(a.packets.some(x=>x.t==='ml_post'),false);
+  assert.equal(a.c._e2eObGet().length,1);
+  a.c._idb.put=store;
+  await a.c._e2eOutboxFlush();
+  const p=a.packets.find(x=>x.t==='ml_post');
+  assert.equal((await b.c._mlMaterialize(p.key,{...p.recPeer,chat:'alice'})).text,rec.text);
+});
+
+test('форма видеосообщения доходит внутри закрытого конверта на телефон и собеседнику',async()=>{
+  const {profile}=lab();
+  const pc=profile('alice'),phone=profile('alice'),peer=profile('boris');
+  await Promise.all([pc.init(),phone.init(),peer.init()]);
+  pc.c._duParts=data=>({b64:data.split(',').pop()});
+  pc.c._srvUploadBlob=async()=> 'media-ref';
+  await pc.c._mlSendMedia('boris','clip','slon','data:video/webm;base64,QUJD',{ts:153,dur:12,mime:'video/webm',slonShape:'hex'});
+  const p=pc.packets.find(x=>x.t==='ml_post');
+  for(const [client,rec] of [[phone,p.rec],[peer,p.recPeer]]){
+    assert.equal(rec.slonShape,undefined);
+    const payload=await client.c._e2eOpen(p.key,rec);
+    assert.deepEqual([payload.k,payload.dur,payload.slonShape],['slon',12,'hex']);
+  }
+});
+
+test('после закрытия вкладки старая заглушка открывается без перечитки последней страницы',async()=>{
+  const {profile}=lab();
+  const pc=profile('alice'),phone=profile('alice'),peer=profile('boris');
+  await Promise.all([pc.init(),peer.init()]);
+  await pc.c._mlPost('boris',{k:'text',id:'old',ts:42,text:'До перезапуска'});
+  const p=pc.packets.find(x=>x.t==='ml_post');
+  const rec={...p.rec,chat:'boris',out:true};
+  await phone.init();
+  const stub=await phone.c._mlMaterialize(p.key,rec);
+  assert(stub._e2eWait);
+  const pending='e2e:alice:wait:'+p.key;
+  assert.ok(phone.db.get(pending).e);
+  assert.equal(phone.db.get(pending).text,undefined);
+  const restored=profile('alice',phone.db);
+  restored.c.chatHist.boris=[stub];
+  await restored.init();
+  let resolve;
+  const done=new Promise(r=>resolve=r);
+  restored.c._mlOnAdd=async(k,r)=>{resolve(await restored.c._mlMaterialize(k,r));};
+  await pc.c._e2eSelfSignal({type:'e2e_need',d:restored.run('_e2eMe.deviceId'),key:p.key});
+  await restored.c._e2eSelfSignal(pc.packets.find(x=>x.payload?.type==='e2e_give').payload);
+  await restored.c._e2eRepairPlaceholders();
+  assert.equal((await done).text,'До перезапуска');
+  assert(!restored.db.has(pending));
+  assert(!restored.packets.some(o=>o.t==='ml_sync'));
+});

@@ -44,8 +44,10 @@ function _wsUrl(){return (SRV_KIND==='yc'?SLON_YC.gw:API_URL).replace(/^http/,'w
 function _mediaUrl(id){return SRV_KIND==='yc'?SLON_YC.media+id:API_URL+'/media/'+id;}
 // В резерве старые медиа лежат в хранилище Яндекса (оно живо), новые — на Cloudflare: пробуем оба
 async function _mediaFetch(id){
-  const r=await fetch(_mediaUrl(id)).catch(()=>null);
-  if((!r||!r.ok)&&SRV_FO){const y=await fetch(SLON_YC.media+id).catch(()=>null);if(y&&y.ok)return y;}
+  // Не оставляем всю догрузку истории в ожидании зависшего файла.
+  const read=url=>fetch(url,{signal:globalThis.AbortSignal?.timeout?.(45000)}).catch(()=>null);
+  const r=await read(_mediaUrl(id));
+  if((!r||!r.ok)&&SRV_FO){const y=await read(SLON_YC.media+id);if(y&&y.ok)return y;}
   if(!r)throw new Error('нет сети');
   return r;
 }

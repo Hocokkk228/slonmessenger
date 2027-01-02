@@ -29,6 +29,7 @@ module.exports=async function musicSearch(page,{shot}){
     };
     window.catalogCalls=[];
     _dzJsonp=async path=>{
+      if(/^\/search\/(album|artist)/.test(path))return {data:[]};
       const params=new URL('https://slon.invalid'+path).searchParams;
       const q=params.get('q');
       const album={title:'Альбом',id:111,cover_medium:'https://cdn-images.dzcdn.net/bad.jpg',cover_big:'https://cdn-images.dzcdn.net/ok.jpg'};
